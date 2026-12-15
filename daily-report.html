@@ -2030,8 +2030,8 @@ function normalizeRow(cells) {
   let dtRaw = get(0);
   if (dtRaw.startsWith("'")) dtRaw = dtRaw.slice(1);
   let isoDate = '';
-  const m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(dtRaw);
-  if (m) isoDate = `${m[3]}-${m[2]}-${m[1]}`;
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(dtRaw);
+  if (m) isoDate = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   const amountRaw = (get(10) || '0')
     .replace(/[\s\xA0]/g, '')
     .replace(',', '.');
@@ -2545,7 +2545,7 @@ function renderMonth() {
       <span class="avatar" style="background:${esc(colorFor(m))};color:#fff">${esc(initials(m))}</span>
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m)}</span>
       ${chevron}
-      <span style="margin-left:auto;color:var(--txt-3);font-size:11px">${s.totalReports || 0}</span>
+      <span title="Отчётов за месяц" style="margin-left:auto;color:var(--txt-3);font-size:11px">${Object.entries(s.perDayCount || {}).filter(([k]) => k.startsWith(month + '-')).reduce((sum, [, v]) => sum + v, 0)}</span>
     </div>`;
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${year}-${String(monthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -2651,8 +2651,8 @@ function formatRub(v) { return Math.round(v).toLocaleString('ru-RU') + ' ₽'; }
 function formatDateHuman(iso) {
   if (!iso) return '';
   const raw = String(iso).trim();
-  const match = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(raw);
-  const normalized = match ? `${match[3]}-${match[2]}-${match[1]}` : raw.slice(0, 10);
+  const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(raw);
+  const normalized = match ? `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : raw.slice(0, 10);
   const date = new Date(normalized + 'T00:00:00');
   if (Number.isNaN(date.getTime())) return raw || '—';
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' });
