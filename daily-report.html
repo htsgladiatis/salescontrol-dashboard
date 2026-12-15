@@ -709,7 +709,8 @@ body.plan-modal-open{overflow:hidden}
 .b2b-table th{text-align:left;color:var(--txt-3);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em;padding:9px 8px;border-bottom:1px solid var(--line)}
 .b2b-table td{padding:10px 8px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:var(--fs-xs)}
 .b2b-table td:first-child,.b2b-table td:nth-child(2){font-family:var(--sans);color:var(--txt)}
-.b2b-table td.amt{text-align:right;font-weight:600;color:var(--txt)}
+.b2b-table td.amt{text-align:right;font-weight:600;color:var(--txt);white-space:nowrap}
+.b2b-table th{white-space:nowrap}
 .b2b-occupancy{min-width:110px}.b2b-occupancy__bar{height:7px;background:var(--surface-3);border-radius:8px;overflow:hidden;margin-bottom:4px}.b2b-occupancy__fill{height:100%;background:var(--grad-lime);border-radius:8px}.b2b-occupancy__text{color:var(--lime);font-size:11px}
 .b2b-test-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);font-size:var(--fs-xs);font-weight:600}
 .plan-toolbar{display:flex;align-items:end;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
@@ -1128,7 +1129,7 @@ if (typeof module !== 'undefined' && module.exports) {
    Справочно: docs/superpowers/specs/2026-12-15-rent-profit-view-design.md */
 
 const RENT_AGGREGATES = new Set([
-  'прямые продажи', 'санатории', 'сочи', 'москва', 'кмв', 'белокуриха',
+  'прямые продажи', 'санатории', 'выставки', 'сочи', 'москва', 'кмв', 'белокуриха',
   'санкт-петербург', 'спб', 'екатеринбург', 'анапа', 'наименование точки',
 ]);
 const RENT_MONTHS_RU = {
@@ -1253,6 +1254,7 @@ function buildRentCityMap(rows) {
   for (let i = 4; i < list.length; i++) {
     const name = String((list[i] || [])[0] || '').trim();
     if (!name) continue;
+    if (['выставки', 'прямые продажи', 'санатории'].includes(name.toLowerCase())) { currentCity = null; continue; }
     const city = RENT_CITY_BY_AGGREGATE[name.toLowerCase()];
     if (city) { currentCity = city; continue; }
     if (!RENT_AGGREGATES.has(name.toLowerCase()) && currentCity && !map.has(name)) map.set(name, currentCity);
