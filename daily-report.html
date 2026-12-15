@@ -623,7 +623,12 @@ a.nav__item{text-decoration:none}
 .month-mode-toggle{display:flex;gap:8px;margin-bottom:var(--sp-3)}
 .month-mode-toggle button{min-height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface-2);color:var(--txt-2);cursor:pointer;font-size:var(--fs-sm)}
 .month-mode-toggle button.active{border-color:var(--lime);background:var(--accent-soft);color:var(--txt);font-weight:700}
-.rent-totals{font-size:var(--fs-sm);color:var(--txt-2);margin-bottom:var(--sp-3)}
+.rent-kpi-row{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3);margin-bottom:var(--sp-3)}
+@media(max-width:720px){.rent-kpi-row{grid-template-columns:1fr}}
+.rent-kpi{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:var(--sp-3) var(--sp-4)}
+.rent-kpi__label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-3)}
+.rent-kpi__value{font-family:var(--mono);font-size:22px;font-weight:700;margin-top:4px;color:var(--txt)}
+.rent-kpi__sub{font-size:var(--fs-xs);color:var(--txt-3);margin-top:2px}
 .rent-neg{color:var(--neg);font-weight:700}
 .rent-unknown{color:var(--txt-3)}
 .heatmap__cell--rentnum{justify-content:flex-end;padding-right:8px;font-family:var(--mono);font-size:11px}
@@ -1890,7 +1895,7 @@ const state = {
   isFetching: false,
   firstLoadDone: false,
   lastNewRecordToastTs: 0,
-  rentMode: (() => { try { return localStorage.getItem('sc-month-mode') === 'rent'; } catch (e) { return false; } })(),
+  rentMode: false, // вход в «Месяц» всегда с вида по менеджерам (не запоминаем rent-режим)
   rentRows: null,
   rentError: false,
   NEW_TOAST_MIN_INTERVAL_MS: 30000,
@@ -2349,7 +2354,6 @@ function syncMonthModeToggle() {
 }
 function setMonthMode(mode) {
   state.rentMode = mode === 'rent';
-  try { localStorage.setItem('sc-month-mode', state.rentMode ? 'rent' : 'manager'); } catch (e) {}
   if (state.currentView === 'month') renderMonth();
 }
 function renderRentMonth(month, year, monthNum, daysInMonth, host) {
@@ -2375,7 +2379,11 @@ function renderRentMonth(month, year, monthNum, daysInMonth, host) {
     ? 'Аренда: период ' + period.startISO.split('-').reverse().join('.') + ' – ' + period.endISO.split('-').reverse().join('.') + ' (лист «Аренда», «Начислено»)'
     : rentNote;
   var html = '<div class="plan-controls" aria-label="Источник аренды"><span class="plan-controls__hint">' + esc(periodText) + '</span></div>';
-  html += '<div class="rent-totals">Итого по точкам: выручка <b>' + formatRub(T.revenue) + '</b> · аренда <b>' + (rentKnown ? formatRub(T.rent) : '—') + '</b> · прибыль <b class="' + (rentKnown && T.profit < 0 ? 'rent-neg' : '') + '">' + (rentKnown ? formatRub(T.profit) : '—') + '</b> · точек с известной арендой: ' + T.rentKnownPoints + ' (прибыль — только по ним)' + '</div>';
+  html += '<div class="rent-kpi-row" aria-label="Итоги по точкам">'
+    + '<div class="rent-kpi"><div class="rent-kpi__label">Выручка по точкам</div><div class="rent-kpi__value">' + formatRub(T.revenue) + '</div></div>'
+    + '<div class="rent-kpi"><div class="rent-kpi__label">Аренда за период</div><div class="rent-kpi__value">' + (rentKnown ? formatRub(T.rent) : '—') + '</div></div>'
+    + '<div class="rent-kpi"><div class="rent-kpi__label">Прибыль</div><div class="rent-kpi__value' + (rentKnown && T.profit < 0 ? ' rent-neg' : '') + '">' + (rentKnown ? formatRub(T.profit) : '—') + '</div><div class="rent-kpi__sub">только по ' + T.rentKnownPoints + ' точкам с известной арендой</div></div>'
+    + '</div>';
   if (!roll.cities.length) {
     host.innerHTML = html + '<div class="empty-state">📭 Нет данных по точкам за месяц</div>';
     return;
@@ -2574,6 +2582,7 @@ function renderMonth() {
 
 
 function switchView(view) {
+  if (view === 'month') state.rentMode = false; // по умолчанию — вид по менеджерам
   state.currentView = view;
   document.querySelectorAll('#view-toggle button').forEach(btn => {
     const active = btn.dataset.view === view;
