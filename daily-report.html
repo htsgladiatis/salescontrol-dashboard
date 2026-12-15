@@ -729,7 +729,7 @@ body.plan-modal-open{overflow:hidden}
 .view-toggle button:hover{color:var(--txt)}
 .view-toggle button.active{background:var(--grad-lime);color:var(--lime-ink);font-weight:600}
 .mainc > .topbar{position:sticky;top:34px;z-index:70;box-shadow:0 8px 22px rgba(0,0,0,.18)}
-.report-home{scroll-margin-top:120px}
+.report-home{scroll-margin-top:120px}#view-b2b{scroll-margin-top:170px}
 .report-home__card{min-height:158px}
 
 .header__filter{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);padding:0 12px;min-height:36px;font-size:var(--fs-sm);color:var(--txt-2)}
@@ -868,7 +868,7 @@ body.plan-modal-open{overflow:hidden}
       <main id="main">
         <h1 class="vh">Отчёты РОПа</h1>
 
-        <section class="report-home" aria-label="Выбор отчёта">
+        <section class="report-home" id="report-home-cards" aria-label="Выбор отчёта">
           <button class="report-home__card" type="button" data-home-view="daily">
             <span class="report-home__num">1 · КАЖДЫЙ ДЕНЬ</span>
             <span class="report-home__title">Отчёт РОПа</span>
@@ -879,11 +879,7 @@ body.plan-modal-open{overflow:hidden}
             <span class="report-home__num">2 · B2B</span>
             <span class="report-home__title">B2B санатории</span>
             <span class="report-home__text">Смены, начисления и оплаты аренды по точкам.</span>
-            <span class="report-home__progress" aria-label="Оплата аренды B2B">
-              <span class="report-home__progressbar"><span class="report-home__progressfill" id="home-b2b-progress-fill"></span></span>
-              <span class="report-home__progressvalue" id="home-b2b-progress">—</span>
-            </span>
-            <span class="report-home__action">Открыть B2B →</span>
+                        <span class="report-home__action">Открыть B2B →</span>
           </button>
           <button class="report-home__card" type="button" data-home-view="month">
             <span class="report-home__num">3 · ПЛАН</span>
@@ -893,7 +889,7 @@ body.plan-modal-open{overflow:hidden}
           </button>
         </section>
 
-        <section class="grid grid--kpi4" aria-label="Сводка отчётности">
+        <section class="grid grid--kpi4" id="daily-kpi-grid" aria-label="Сводка отчётности">
           <article class="card card--kpi" style="--acc:var(--pos)">
             <div class="kpi__top"><span class="kpi__ic">✅</span><span class="chip">отчитались</span></div>
             <span class="kpi__label">Отчитались</span>
@@ -920,8 +916,8 @@ body.plan-modal-open{overflow:hidden}
           </article>
         </section>
 
-        <h2 class="section__title">Прогресс отчётности</h2>
-        <section class="card" style="margin-bottom:var(--sp-4)">
+        <h2 class="section__title" id="daily-progress-title">Прогресс отчётности</h2>
+        <section class="card" id="daily-progress-card" style="margin-bottom:var(--sp-4)">
           <div class="progress-header">
             <div class="progress-title">Прогресс дня</div>
             <div class="progress-percent num" id="progress-percent">—</div>
@@ -2342,8 +2338,7 @@ function renderB2B() {
   const source = document.getElementById('b2b-source');
   const dashKpi = () => {
     setText('b2b-rented', '—'); setText('b2b-paid', '—'); setText('b2b-free', '—');
-    setText('b2b-occupancy', '—'); setText('b2b-shift-count', '— смен'); setText('home-b2b-progress', '—');
-    const hp = document.getElementById('home-b2b-progress-fill'); if (hp) hp.style.width = '0%';
+    setText('b2b-occupancy', '—'); setText('b2b-shift-count', '— смен');
   };
   if (!state.loaded) { host.innerHTML = '<div class="empty-state">Загрузка данных…</div>'; return; }
   if (state.rentError || !state.rentRows) {
@@ -2365,9 +2360,6 @@ function renderB2B() {
   const T = roll.totals;
   setText('b2b-rented', formatRub(T.accrued)); setText('b2b-paid', formatRub(T.paid)); setText('b2b-free', formatRub(T.remainder));
   setText('b2b-occupancy', T.pct + '%'); setText('b2b-shift-count', T.days + ' смен');
-  setText('home-b2b-progress', T.pct + '%');
-  const homeProgress = document.getElementById('home-b2b-progress-fill');
-  if (homeProgress) homeProgress.style.width = T.pct + '%';
   if (source) source.textContent = 'лист «Аренда» REG · период ' + period.startISO.split('-').reverse().join('.') + ' – ' + period.endISO.split('-').reverse().join('.');
   if (!roll.points.length) { host.innerHTML = '<div class="empty-state">Нет данных по аренде за выбранный месяц</div>'; const sanHost2 = document.getElementById('b2b-sanatorium-host'); if (sanHost2) sanHost2.innerHTML = ''; return; }
   const sortedPoints = sortB2BPoints(roll.points, b2bSort.key, b2bSort.dir);
@@ -2673,6 +2665,10 @@ function switchView(view) {
   document.getElementById('view-daily').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('view-month').style.display = view === 'month' ? '' : 'none';
   document.getElementById('view-b2b').style.display = view === 'b2b' ? '' : 'none';
+  ['report-home-cards', 'daily-kpi-grid', 'daily-progress-title', 'daily-progress-card'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = view === 'b2b' ? 'none' : '';
+  });
   document.getElementById('date-picker-wrap').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('month-picker-wrap').style.display = view === 'month' ? '' : 'none';
   if (view === 'daily') renderDaily(); else if (view === 'month') renderMonth(); else renderB2B();
@@ -2827,8 +2823,10 @@ function init() {
   syncMonthModeToggle();
   document.querySelectorAll('[data-home-view]').forEach(btn => {
     btn.addEventListener('click', () => {
-      switchView(btn.dataset.homeView);
-      document.getElementById('view-toggle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const targetView = btn.dataset.homeView;
+      switchView(targetView);
+      const anchor = targetView === 'b2b' ? document.getElementById('view-b2b') : document.getElementById('view-toggle');
+      if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: targetView === 'b2b' ? 'start' : 'center' });
     });
   });
 
