@@ -961,10 +961,6 @@ body.plan-modal-open{overflow:hidden}
               <span class="report-table__hint">Нажмите на ячейку, чтобы добавить или изменить смену</span>
               <span class="plan-source-status" id="plan-source-status">План: VPS · загрузка…</span>
             </div>
-            <div class="month-mode-toggle" role="group" aria-label="Режим отображения месяца">
-              <button type="button" data-month-mode="manager">По менеджерам</button>
-              <button type="button" data-month-mode="rent">По аренде</button>
-            </div>
             <div id="heatmap-host" class="heatmap-wrap"></div>
             <div class="heatmap-legend" aria-label="Обозначения heatmap">
               <span class="heatmap-legend__item"><span class="heatmap-legend__dot heatmap-legend__dot--plan"></span>Запланировано</span>
@@ -1026,6 +1022,7 @@ body.plan-modal-open{overflow:hidden}
             <article class="card b2b-kpi" style="--acc:var(--warn)"><span class="kpi__label">Осталось оплатить</span><div class="kpi__value num" id="b2b-free">—</div><div class="b2b-kpi__meta">начислено − оплачено</div></article>
             <article class="card b2b-kpi" style="--acc:var(--c4)"><span class="kpi__label">Оплата</span><div class="kpi__value num" id="b2b-occupancy">—</div><div class="b2b-kpi__meta" id="b2b-shift-count">— смен</div></article>
           </div>
+          <article class="card" style="margin-bottom:var(--sp-4)"><div class="report-table__header"><div class="report-table__title">Выработка по аренде</div><span class="report-table__hint">выручка − аренда по точкам и городам</span></div><div id="b2b-rent-host" class="heatmap-wrap"></div><div class="heatmap-tip" id="b2b-heatmap-tip" role="status" aria-live="polite"></div></article>
           <div class="b2b-layout">
             <article class="card"><div class="report-table__header"><div class="report-table__title">Аренда по точкам</div><span class="report-table__hint" id="b2b-source">лист «Аренда» REG + факты продаж</span></div><div class="b2b-table-wrap" id="b2b-table-host"></div></article>
             <article class="card"><div class="report-table__header"><div class="report-table__title">По городам</div></div><div id="b2b-sanatorium-host"></div></article>
@@ -1962,7 +1959,6 @@ const state = {
   isFetching: false,
   firstLoadDone: false,
   lastNewRecordToastTs: 0,
-  rentMode: false, // вход в «Месяц» всегда с вида по менеджерам (не запоминаем rent-режим)
   rentRows: null,
   rentError: false,
   NEW_TOAST_MIN_INTERVAL_MS: 30000,
@@ -1977,14 +1973,14 @@ function toggleManagerLocations(manager) {
   else expandedManagers.add(manager);
   if (state.currentView === 'month') renderMonth();
 }
-// Раскрытые города в rent-виде «По аренде» (аккордеон по клику на город, по умолчанию свёрнуто).
+// Раскрытые города в блоке «Выработка по аренде» вида B2B (аккордеон по клику на город, по умолчанию свёрнуто).
 const expandedRentCities = new Set();
 // Сортировка B2B-таблицы по клику на заголовок (по умолчанию — начислено убыванию).
 const b2bSort = { key: 'accrued', dir: -1 };
 function toggleRentCity(city) {
   if (expandedRentCities.has(city)) expandedRentCities.delete(city);
   else expandedRentCities.add(city);
-  if (state.currentView === 'month') renderMonth();
+  if (state.currentView === 'b2b') renderB2B();
 }
 function b2bPlanOverride(date, manager) {
   return b2bState.plan.find(x => x.date === date && x.manager === manager) || null;
@@ -2341,6 +2337,8 @@ function renderB2B() {
     setText('b2b-occupancy', '—'); setText('b2b-shift-count', '— смен');
   };
   if (!state.loaded) { host.innerHTML = '<div class="empty-state">Загрузка данных…</div>'; return; }
+  const rentHost = document.getElementById('b2b-rent-host');
+  if (rentHost) { const rp = month.split('-').map(Number); renderB2BRent(month, rp[0], rp[1], new Date(rp[0], rp[1], 0).getDate(), rentHost); }
   if (state.rentError || !state.rentRows) {
     dashKpi();
     if (source) source.textContent = 'аренда не загружена';
@@ -2418,18 +2416,7 @@ function monthCellVisual(iso, m, terminalDates, isWeekend, isFuture, terminalNam
   return { cls, status, content };
 }
 
-function syncMonthModeToggle() {
-  document.querySelectorAll('[data-month-mode]').forEach(function (btn) {
-    var on = (btn.dataset.monthMode === 'rent') === state.rentMode;
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-}
-function setMonthMode(mode) {
-  state.rentMode = mode === 'rent';
-  if (state.currentView === 'month') renderMonth();
-}
-function renderRentMonth(month, year, monthNum, daysInMonth, host) {
+function renderB2BRent(month, year, monthNum, daysInMonth, host) {
   var rentMap = new Map();
   var rentCities = new Map();
   var period = null;
@@ -2511,7 +2498,7 @@ function renderRentMonth(month, year, monthNum, daysInMonth, host) {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleRentCity(cell.dataset.rentCity); }
     });
   });
-  var tip = document.getElementById('heatmap-tip');
+  var tip = document.getElementById('b2b-heatmap-tip') || document.getElementById('heatmap-tip');
   if (tip) {
     host.querySelectorAll('[data-heatmap-date]').forEach(function (cell) {
       cell.addEventListener('mouseenter', function () {
@@ -2539,8 +2526,6 @@ function renderMonth() {
   document.getElementById('month-revenue').textContent = ma.revenue.toLocaleString('ru-RU') + ' ₽';
   document.getElementById('month-total-delta').textContent = ma.total + ' отчётов';
   document.getElementById('month-label').textContent = ml;
-  syncMonthModeToggle();
-  if (state.rentMode) { renderRentMonth(month, year, monthNum, daysInMonth, host); renderTicker(); return; }
   if (!totalManagers) { host.innerHTML = '<div class="empty-state">📭 Справочник менеджеров пуст</div>'; return; }
 
   let html = '<div class="plan-controls" aria-label="Источник плана">' +
@@ -2655,7 +2640,6 @@ function renderMonth() {
 
 
 function switchView(view) {
-  if (view === 'month') state.rentMode = false; // по умолчанию — вид по менеджерам
   state.currentView = view;
   document.querySelectorAll('#view-toggle button').forEach(btn => {
     const active = btn.dataset.view === view;
@@ -2816,11 +2800,6 @@ function init() {
   document.querySelectorAll('#view-toggle button').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
-  document.addEventListener('click', (e) => {
-    const mb = e.target.closest('[data-month-mode]');
-    if (mb) setMonthMode(mb.dataset.monthMode);
-  });
-  syncMonthModeToggle();
   document.querySelectorAll('[data-home-view]').forEach(btn => {
     btn.addEventListener('click', () => {
       const targetView = btn.dataset.homeView;
