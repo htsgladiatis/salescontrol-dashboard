@@ -616,8 +616,8 @@ a.nav__item{text-decoration:none}
 .heatmap__cell--removed{background:var(--surface-3);color:var(--txt-3);font-style:italic}
 .heatmap__cell[role="button"]{cursor:pointer;transition:transform .16s var(--ease),border-color .16s var(--ease);min-width:32px;min-height:32px}
 .heatmap__cell--city{background:transparent;color:var(--txt-3);font-size:11px;justify-content:flex-start;padding-left:12px;letter-spacing:.04em;text-transform:uppercase}
-.rent-city{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
-.rent-city:hover,.rent-city:focus-visible{color:var(--txt);outline:none;border-color:var(--lime)}
+.rent-city{background:var(--surface-2);cursor:pointer}
+.rent-city:hover,.rent-city:focus-visible{color:var(--txt);outline:none;box-shadow:inset 0 0 0 1px var(--lime)}
 .rent-city-chevron{display:inline-block;width:16px;text-align:center;margin-right:2px;color:var(--lime)}
 .heatmap__cell--place{background:transparent}
 .month-mode-toggle{display:flex;gap:8px;margin-bottom:var(--sp-3)}
@@ -2382,18 +2382,25 @@ function renderRentMonth(month, year, monthNum, daysInMonth, host) {
   }
   var todayKey = moscowDateKey(new Date());
   html += '<div class="heatmap" style="grid-template-columns:238px 46px 92px 92px 102px repeat(' + daysInMonth + ',30px)">';
-  ['Точка', 'Дней', 'Выручка', 'Аренда', 'Прибыль'].forEach(function (h) {
-    html += '<div class="heatmap__cell heatmap__cell--name" style="font-weight:600;color:var(--txt-3)">' + h + '</div>';
+  ['Точка', 'Дней', 'Выручка', 'Аренда', 'Прибыль'].forEach(function (h, hi) {
+    var hCls = hi === 0 ? 'heatmap__cell heatmap__cell--name' : 'heatmap__cell heatmap__cell--name heatmap__cell--rentnum';
+    html += '<div class="' + hCls + '" style="font-weight:600;color:var(--txt-3)">' + h + '</div>';
   });
   for (var d0 = 1; d0 <= daysInMonth; d0++) {
     var wd0 = new Date(year, monthNum - 1, d0).getDay();
     html += '<div class="heatmap__cell heatmap__cell--day-num' + ((wd0 === 0 || wd0 === 6) ? ' heatmap__cell--weekend' : '') + '">' + d0 + '</div>';
   }
   roll.cities.forEach(function (group) {
-    var cRev = 0, cRent = 0, cProfit = 0, cKnown = 0;
-    group.terminals.forEach(function (t) { cRev += t.revenue; if (t.rent !== null) { cRent += t.rent; cProfit += t.profit; cKnown += 1; } });
+    var cRev = 0, cRent = 0, cProfit = 0, cKnown = 0, cDays = 0;
+    group.terminals.forEach(function (t) { cRev += t.revenue; cDays += t.days; if (t.rent !== null) { cRent += t.rent; cProfit += t.profit; cKnown += 1; } });
     var rentExpanded = expandedRentCities.has(group.city);
-    html += '<div class="heatmap__cell heatmap__cell--city rent-city" role="button" tabindex="0" aria-expanded="' + (rentExpanded ? 'true' : 'false') + '" data-rent-city="' + esc(group.city) + '" style="grid-column:1/-1" title="Показать или скрыть точки города"><span class="rent-city-chevron">' + (rentExpanded ? '▼' : '▶') + '</span>' + esc(group.city) + ' — точек: ' + group.terminals.length + ' · выручка ' + formatRub(cRev) + ' · аренда ' + (cKnown ? formatRub(cRent) : '—') + ' · прибыль ' + (cKnown ? formatRub(cProfit) : '—') + '</div>';
+    var rentCityAttrs = ' data-rent-city="' + esc(group.city) + '"';
+    html += '<div class="heatmap__cell heatmap__cell--name heatmap__cell--place rent-city" role="button" tabindex="0" aria-expanded="' + (rentExpanded ? 'true' : 'false') + '"' + rentCityAttrs + ' title="Показать или скрыть точки города"><span class="rent-city-chevron">' + (rentExpanded ? '▼' : '▶') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--txt)">' + esc(group.city) + ' · ' + group.terminals.length + ' точек</span></div>';
+    html += '<div class="heatmap__cell rent-city heatmap__cell--rentnum"' + rentCityAttrs + '>' + cDays + '</div>';
+    html += '<div class="heatmap__cell rent-city heatmap__cell--rentnum"' + rentCityAttrs + '>' + formatRub(cRev) + '</div>';
+    html += '<div class="heatmap__cell rent-city heatmap__cell--rentnum"' + rentCityAttrs + '>' + (cKnown ? formatRub(cRent) : '<span class="rent-unknown">—</span>') + '</div>';
+    html += '<div class="heatmap__cell rent-city heatmap__cell--rentnum"' + rentCityAttrs + '>' + (cKnown ? '<span class="' + (cProfit < 0 ? 'rent-neg' : '') + '">' + formatRub(cProfit) + '</span>' : '<span class="rent-unknown">—</span>') + '</div>';
+    html += '<div class="heatmap__cell rent-city"' + rentCityAttrs + ' style="grid-column:6/-1"></div>';
     (rentExpanded ? group.terminals : []).forEach(function (t) {
       html += '<div class="heatmap__cell heatmap__cell--name heatmap__cell--place"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.terminal) + '</span></div>';
       html += '<div class="heatmap__cell heatmap__cell--rentnum">' + t.days + '</div>';
