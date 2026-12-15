@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru" data-theme="dark">
 <head>
-<meta name="robots" content="noindex, nofollow">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="SalesControl — Отчёты РОПа: контроль отчётности менеджеров, календарь и детализация по дням.">
@@ -618,6 +617,13 @@ a.nav__item{text-decoration:none}
 .heatmap__cell[role="button"]{cursor:pointer;transition:transform .16s var(--ease),border-color .16s var(--ease);min-width:32px;min-height:32px}
 .heatmap__cell--city{background:transparent;color:var(--txt-3);font-size:11px;justify-content:flex-start;padding-left:12px;letter-spacing:.04em;text-transform:uppercase}
 .heatmap__cell--place{background:transparent}
+.month-mode-toggle{display:flex;gap:8px;margin-bottom:var(--sp-3)}
+.month-mode-toggle button{min-height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface-2);color:var(--txt-2);cursor:pointer;font-size:var(--fs-sm)}
+.month-mode-toggle button.active{border-color:var(--lime);background:var(--accent-soft);color:var(--txt);font-weight:700}
+.rent-totals{font-size:var(--fs-sm);color:var(--txt-2);margin-bottom:var(--sp-3)}
+.rent-neg{color:var(--neg);font-weight:700}
+.rent-unknown{color:var(--txt-3)}
+.heatmap__cell--rentnum{justify-content:flex-end;padding-right:8px;font-family:var(--mono);font-size:11px}
 .heatmap__cell--add{flex:0 0 24px;height:24px;display:flex;align-items:center;justify-content:center;border:1px solid var(--lime);border-radius:6px;color:var(--lime);font-size:15px;font-weight:700;cursor:pointer;background:transparent}
 .heatmap__cell--add:hover,.heatmap__cell--add:focus-visible{background:var(--accent-soft);outline:none}
 .heatmap__cell--assigned{font-size:10px;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:0 4px;margin-left:6px;white-space:nowrap}
@@ -947,6 +953,10 @@ body.plan-modal-open{overflow:hidden}
               <span class="report-table__hint">Нажмите на ячейку, чтобы добавить или изменить смену</span>
               <span class="plan-source-status" id="plan-source-status">План: VPS · загрузка…</span>
             </div>
+            <div class="month-mode-toggle" role="group" aria-label="Режим отображения месяца">
+              <button type="button" data-month-mode="manager">По менеджерам</button>
+              <button type="button" data-month-mode="rent">По аренде</button>
+            </div>
             <div id="heatmap-host" class="heatmap-wrap"></div>
             <div class="heatmap-legend" aria-label="Обозначения heatmap">
               <span class="heatmap-legend__item"><span class="heatmap-legend__dot heatmap-legend__dot--plan"></span>Запланировано</span>
@@ -1105,6 +1115,196 @@ function mergeAssignedLocations(index, assignments) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { buildLocationIndex, mergeAssignedLocations, LOCATION_NO_CITY, LOCATION_NO_TERMINAL };
+}
+
+/* Rent (аренда) rollup for the month heatmap. Pure functions; no DOM, no network.
+   Справочно: docs/superpowers/specs/2026-12-15-rent-profit-view-design.md */
+
+const RENT_AGGREGATES = new Set([
+  'прямые продажи', 'санатории', 'сочи', 'москва', 'кмв', 'белокуриха',
+  'санкт-петербург', 'спб', 'екатеринбург', 'анапа', 'наименование точки',
+]);
+const RENT_MONTHS_RU = {
+  'январь': 0, 'февраль': 1, 'март': 2, 'апрель': 3, 'май': 4, 'июнь': 5,
+  'июль': 6, 'август': 7, 'сентябрь': 8, 'октябрь': 9, 'ноябрь': 10, 'декабрь': 11,
+};
+
+function rentNum(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const n = parseFloat(String(value).replace(/[\s\u00A0]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+function rentDateISO(ddmmyyyy) {
+  const m = String(ddmmyyyy || '').match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  return m ? m[3] + '-' + m[2] + '-' + m[1] : null;
+}
+
+function rentMonthBounds(monthISO) {
+  const [y, mo] = String(monthISO || '').split('-').map(Number);
+  const start = Date.UTC(y, mo - 1, 1);
+  const end = Date.UTC(y, mo, 0);
+  return { start, end };
+}
+
+function parseRentPeriods(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const labelRow = list[2] || [];
+  const subRow = list[3] || [];
+  // Год для одиночных месяцев (январь–май): год первой даты-периода на строке границ.
+  let yearHint = null;
+  const boundary = (list[1] || []).join(' ');
+  const ym = boundary.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+  if (ym) yearHint = Number(ym[3]);
+  const periods = [];
+  const seen = new Set();
+  const push = (p) => {
+    const key = p.startISO + '|' + p.accruedCol;
+    if (seen.has(key)) return;
+    seen.add(key);
+    periods.push(p);
+  };
+  labelRow.forEach((cell, col) => {
+    const text = String(cell || '').trim();
+    if (!text) return;
+    const range = text.match(/(\d{2}\.\d{2}\.\d{4})\s*[-\u2013\u2014]\s*(\d{2}\.\d{2}\.\d{4})/);
+    if (range) {
+      let accruedCol = col;
+      if (String(subRow[col] || '').trim() !== 'Начислено' && String(subRow[col + 1] || '').trim() === 'Начислено') accruedCol = col + 1;
+      push({ startISO: rentDateISO(range[1]), endISO: rentDateISO(range[2]), label: text, accruedCol });
+      return;
+    }
+    const monthIdx = RENT_MONTHS_RU[text.toLowerCase()];
+    if (monthIdx !== undefined && yearHint && String(subRow[col] || '').trim().toLowerCase() === 'аренда') {
+      const start = new Date(Date.UTC(yearHint, monthIdx, 1));
+      const end = new Date(Date.UTC(yearHint, monthIdx + 1, 0));
+      const iso = (d) => d.toISOString().slice(0, 10);
+      push({ startISO: iso(start), endISO: iso(end), label: text, accruedCol: col });
+    }
+  });
+  return periods;
+}
+
+function selectRentPeriod(periods, monthISO) {
+  const { start, end } = rentMonthBounds(monthISO);
+  let best = null;
+  let bestOverlap = 0;
+  for (const p of Array.isArray(periods) ? periods : []) {
+    const ps = Date.parse(p.startISO + 'T00:00:00Z');
+    const pe = Date.parse(p.endISO + 'T00:00:00Z');
+    if (!Number.isFinite(ps) || !Number.isFinite(pe)) continue;
+    const overlap = Math.max(0, (Math.min(pe, end) - Math.max(ps, start)) / 86400000 + 1);
+    if (overlap > bestOverlap || (overlap === bestOverlap && overlap > 0 && best && p.startISO > best.startISO)) {
+      best = p;
+      bestOverlap = overlap;
+    }
+  }
+  return best;
+}
+
+function buildRentMap(rows, period) {
+  const map = new Map();
+  if (!period) return map;
+  const list = Array.isArray(rows) ? rows : [];
+  for (let i = 4; i < list.length; i++) {
+    const row = list[i] || [];
+    const name = String(row[0] || '').trim();
+    if (!name || RENT_AGGREGATES.has(name.toLowerCase())) continue;
+    const value = rentNum(row[period.accruedCol]);
+    if (!map.has(name)) { map.set(name, value); continue; }
+    const prev = map.get(name);
+    if (prev === null && value !== null) map.set(name, value);
+  }
+  return map;
+}
+
+
+const RENT_CITY_BY_AGGREGATE = {
+  'сочи': 'Сочи', 'москва': 'Москва', 'кмв': 'КМВ', 'белокуриха': 'Белокуриха',
+  'анапа': 'Анапа', 'екатеринбург': 'Екатеринбург', 'санкт-петербург': 'Санкт-Петербург', 'спб': 'СПб',
+};
+
+// Иерархия листа: строка-агрегат города («СОЧИ») задаёт город для следующих строк-точек.
+function buildRentCityMap(rows) {
+  const map = new Map();
+  const list = Array.isArray(rows) ? rows : [];
+  let currentCity = null;
+  for (let i = 4; i < list.length; i++) {
+    const name = String((list[i] || [])[0] || '').trim();
+    if (!name) continue;
+    const city = RENT_CITY_BY_AGGREGATE[name.toLowerCase()];
+    if (city) { currentCity = city; continue; }
+    if (!RENT_AGGREGATES.has(name.toLowerCase()) && currentCity && !map.has(name)) map.set(name, currentCity);
+  }
+  return map;
+}
+
+function buildRentRollup(factRows, monthISO, rentMap, rentCities) {
+  const prefix = String(monthISO || '') + '-';
+  const byKey = new Map();
+  const entry = (city, terminal) => {
+    const key = city + '\u0001' + terminal;
+    if (!byKey.has(key)) byKey.set(key, { city, terminal, revenue: 0, rent: null, dates: new Set(), daily: {} });
+    return byKey.get(key);
+  };
+  for (const row of Array.isArray(factRows) ? factRows : []) {
+    if (!row || !String(row.dateISO || '').startsWith(prefix)) continue;
+    const e = entry(String(row.city || '').trim() || 'Без города', String(row.terminal || '').trim() || 'Без точки');
+    const total = Number(row.amount != null ? row.amount : row.total) || 0;
+    e.revenue += total;
+    e.dates.add(row.dateISO);
+    e.daily[row.dateISO] = (e.daily[row.dateISO] || 0) + total;
+  }
+  if (rentMap) {
+    for (const [name, value] of rentMap.entries()) {
+      if (value === null) {
+        // Точка только с пустой арендой и без фактов в выборку не попадает;
+        // но если факты есть — rent остаётся null («—») у существующей записи.
+        continue;
+      }
+      // Матчинг по нормализованному имени (се регистр/пробелы), аренду получают
+      // ВСЕ одноимённые точки разных городов (ограничение spec: ключ — имя).
+      const keyOf = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      let found = false;
+      for (const e of byKey.values()) if (keyOf(e.terminal) === keyOf(name)) { e.rent = value; found = true; }
+      if (!found && value > 0) entry((rentCities && rentCities.get(name)) || 'Без города', name).rent = value;
+    }
+  }
+  const byCity = new Map();
+  for (const e of byKey.values()) {
+    if (!byCity.has(e.city)) byCity.set(e.city, []);
+    byCity.get(e.city).push({
+      terminal: e.terminal,
+      revenue: e.revenue,
+      rent: e.rent,
+      profit: e.rent === null ? null : e.revenue - e.rent,
+      days: e.dates.size,
+      daily: e.daily,
+    });
+  }
+  const sortRu = (a, b) => String(a).localeCompare(String(b), 'ru');
+  const cities = Array.from(byCity.entries())
+    .sort((a, b) => sortRu(a[0], b[0]))
+    .map(([city, terminals]) => ({
+      city,
+      terminals: terminals.sort((a, b) => {
+        if (a.profit === null && b.profit === null) return b.revenue - a.revenue || sortRu(a.terminal, b.terminal);
+        if (a.profit === null) return 1;
+        if (b.profit === null) return -1;
+        return b.profit - a.profit || sortRu(a.terminal, b.terminal);
+      }),
+    }));
+  const totals = { revenue: 0, rent: 0, profit: 0, rentKnownPoints: 0 };
+  for (const t of byKey.values()) {
+    totals.revenue += t.revenue;
+    if (t.rent !== null) { totals.rent += t.rent; totals.profit += t.revenue - t.rent; totals.rentKnownPoints += 1; }
+  }
+  return { cities, totals };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentCityMap, buildRentRollup };
 }
 
 /* ============================================================
@@ -1620,17 +1820,21 @@ if (typeof module !== 'undefined' && module.exports) {
 const SPREADSHEET_ID = '17Sw8CIV1CUlmbSkdyKH4Kc7s8Bk7uJGhTIXOxd9AzUk';
 const SHEET_GID = 0;
 const CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${SHEET_GID}`;
+// Затраты аренды: REG «Реестр продаж», лист «Аренда» (gid=309469488), публичный CSV.
+const RENT_SPREADSHEET_ID = '1LFcd2f7As09lEWI0Q2hh71WjFAHGN3W8iLqDw90VrvI';
+const RENT_SHEET_GID = 309469488;
+const RENT_CSV_URL = `https://docs.google.com/spreadsheets/d/${RENT_SPREADSHEET_ID}/export?format=csv&gid=${RENT_SHEET_GID}`;
 const FETCH_TIMEOUT_MS = 15000;
 const EXPECTED_HEADERS = ['Дата и время', 'Номер терминала', 'Менеджер'];
 
 const MASTER_MANAGERS = [
   'Аксененко Е.', 'Алейников В.', 'Богданчикова М.',
-  'Гаранина Н.', 'Гнездилова Е.', 'Дадилова И.',
-  'Дашивец П.', 'Долгина М.', 'Иванова Т.',
+  'Боровинская И.', 'Гаранина Н.', 'Гнездилова Е.', 'Дадилова И.',
+  'Дашивец П.', 'Даллакян А.', 'Долгина М.', 'Иванова Т.',
   'Кичева В.', 'Кияева Н.', 'Котова В.',
   'Лунга Т.', 'Прохорова А.',
   'Репина Б.', 'Рупосова Ю.', 'Седова И.', 'Шевердина А.',
-  'Шпетная А.'
+  'Шпетная А.', 'Тимофеева С.'
 ];
 
 // Бывшие менеджеры (больше не работают) — записи исключаются из данных и списков.
@@ -1683,6 +1887,9 @@ const state = {
   isFetching: false,
   firstLoadDone: false,
   lastNewRecordToastTs: 0,
+  rentMode: (() => { try { return localStorage.getItem('sc-month-mode') === 'rent'; } catch (e) { return false; } })(),
+  rentRows: null,
+  rentError: false,
   NEW_TOAST_MIN_INTERVAL_MS: 30000,
 };
 
@@ -1887,6 +2094,16 @@ async function fetchGoogleSheets(isBackground = false) {
     state.managerStats = idx.managerStats;
     state.ghostManagers = idx.ghostManagers;
     state.loaded = true;
+    // Аренда — необязательный контур: ошибка загрузки не должна ломать факты.
+    try {
+      const rc = new AbortController();
+      const rt = setTimeout(() => rc.abort(), FETCH_TIMEOUT_MS);
+      let rr;
+      try { rr = await fetch(RENT_CSV_URL, { cache: 'no-store', signal: rc.signal }); } finally { clearTimeout(rt); }
+      if (!rr.ok) throw new Error('HTTP ' + rr.status);
+      state.rentRows = parseCSV(await rr.text());
+      state.rentError = false;
+    } catch (rentErr) { state.rentError = true; }
 
     let newCount = 0;
     for (const r of rawRows) {
@@ -2113,6 +2330,98 @@ function monthCellVisual(iso, m, terminalDates, isWeekend, isFuture, terminalNam
   return { cls, status, content };
 }
 
+function syncMonthModeToggle() {
+  document.querySelectorAll('[data-month-mode]').forEach(function (btn) {
+    var on = (btn.dataset.monthMode === 'rent') === state.rentMode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function setMonthMode(mode) {
+  state.rentMode = mode === 'rent';
+  try { localStorage.setItem('sc-month-mode', state.rentMode ? 'rent' : 'manager'); } catch (e) {}
+  if (state.currentView === 'month') renderMonth();
+}
+function renderRentMonth(month, year, monthNum, daysInMonth, host) {
+  var rentMap = new Map();
+  var rentCities = new Map();
+  var period = null;
+  var rentNote = '';
+  if (state.rentError || !state.rentRows) {
+    rentNote = 'Аренда: не удалось загрузить затраты (лист «Аренда» REG) — показаны только факты.';
+  } else {
+    period = selectRentPeriod(parseRentPeriods(state.rentRows), month);
+    if (period) {
+      rentMap = buildRentMap(state.rentRows, period);
+      rentCities = buildRentCityMap(state.rentRows);
+    } else {
+      rentNote = 'На выбранный месяц период аренды в листе «Аренда» не найден.';
+    }
+  }
+  var roll = buildRentRollup(state.rawRows, month, rentMap, rentCities);
+  var T = roll.totals;
+  var rentKnown = T.rentKnownPoints > 0;
+  var periodText = period
+    ? 'Аренда: период ' + period.startISO.split('-').reverse().join('.') + ' – ' + period.endISO.split('-').reverse().join('.') + ' (лист «Аренда», «Начислено»)'
+    : rentNote;
+  var html = '<div class="plan-controls" aria-label="Источник аренды"><span class="plan-controls__hint">' + esc(periodText) + '</span></div>';
+  html += '<div class="rent-totals">Итого по точкам: выручка <b>' + formatRub(T.revenue) + '</b> · аренда <b>' + (rentKnown ? formatRub(T.rent) : '—') + '</b> · прибыль <b class="' + (rentKnown && T.profit < 0 ? 'rent-neg' : '') + '">' + (rentKnown ? formatRub(T.profit) : '—') + '</b> · точек с известной арендой: ' + T.rentKnownPoints + ' (прибыль — только по ним)' + '</div>';
+  if (!roll.cities.length) {
+    host.innerHTML = html + '<div class="empty-state">📭 Нет данных по точкам за месяц</div>';
+    return;
+  }
+  var todayKey = moscowDateKey(new Date());
+  html += '<div class="heatmap" style="grid-template-columns:238px 46px 92px 92px 102px repeat(' + daysInMonth + ',30px)">';
+  ['Точка', 'Дней', 'Выручка', 'Аренда', 'Прибыль'].forEach(function (h) {
+    html += '<div class="heatmap__cell heatmap__cell--name" style="font-weight:600;color:var(--txt-3)">' + h + '</div>';
+  });
+  for (var d0 = 1; d0 <= daysInMonth; d0++) {
+    var wd0 = new Date(year, monthNum - 1, d0).getDay();
+    html += '<div class="heatmap__cell heatmap__cell--day-num' + ((wd0 === 0 || wd0 === 6) ? ' heatmap__cell--weekend' : '') + '">' + d0 + '</div>';
+  }
+  roll.cities.forEach(function (group) {
+    var cRev = 0, cRent = 0, cProfit = 0, cKnown = 0;
+    group.terminals.forEach(function (t) { cRev += t.revenue; if (t.rent !== null) { cRent += t.rent; cProfit += t.profit; cKnown += 1; } });
+    html += '<div class="heatmap__cell heatmap__cell--city" style="grid-column:1/-1">' + esc(group.city) + ' — выручка ' + formatRub(cRev) + ' · аренда ' + (cKnown ? formatRub(cRent) : '—') + ' · прибыль ' + (cKnown ? formatRub(cProfit) : '—') + '</div>';
+    group.terminals.forEach(function (t) {
+      html += '<div class="heatmap__cell heatmap__cell--name heatmap__cell--place"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.terminal) + '</span></div>';
+      html += '<div class="heatmap__cell heatmap__cell--rentnum">' + t.days + '</div>';
+      html += '<div class="heatmap__cell heatmap__cell--rentnum">' + formatRub(t.revenue) + '</div>';
+      html += '<div class="heatmap__cell heatmap__cell--rentnum">' + (t.rent === null ? '<span class="rent-unknown">—</span>' : formatRub(t.rent)) + '</div>';
+      html += '<div class="heatmap__cell heatmap__cell--rentnum">' + (t.profit === null ? '<span class="rent-unknown">—</span>' : '<span class="' + (t.profit < 0 ? 'rent-neg' : '') + '">' + formatRub(t.profit) + '</span>') + '</div>';
+      for (var d = 1; d <= daysInMonth; d++) {
+        var iso = year + '-' + String(monthNum).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+        var wd = new Date(year, monthNum - 1, d).getDay();
+        var isWeekend = wd === 0 || wd === 6;
+        var sum = t.daily[iso];
+        var cls, content, status;
+        if (sum != null) { cls = 'heatmap__cell heatmap__cell--reported'; content = '✓'; status = 'Выручка: ' + formatRub(sum); }
+        else if (isWeekend) { cls = 'heatmap__cell heatmap__cell--weekend'; content = '·'; status = 'Выходной'; }
+        else if (iso > todayKey) { cls = 'heatmap__cell heatmap__cell--inactive'; content = '·'; status = 'Будущая дата'; }
+        else { cls = 'heatmap__cell heatmap__cell--inactive'; content = '·'; status = 'Нет отчёта'; }
+        var attrs = ' data-heatmap-date="' + esc(iso) + '" data-heatmap-manager="' + esc(t.terminal) + '" data-heatmap-city="' + esc(group.city) + '" data-heatmap-terminal="' + esc(t.terminal) + '" data-heatmap-status="' + esc(status) + '" aria-label="' + esc(group.city + ' · ' + t.terminal + ', ' + formatDateHuman(iso) + ': ' + status) + '"';
+        html += '<div class="' + cls + '"' + attrs + '>' + content + '</div>';
+      }
+    });
+  });
+  html += '</div>';
+  host.innerHTML = html;
+  var tip = document.getElementById('heatmap-tip');
+  if (tip) {
+    host.querySelectorAll('[data-heatmap-date]').forEach(function (cell) {
+      cell.addEventListener('mouseenter', function () {
+        tip.innerHTML = '<div class="heatmap-tip__date">' + esc(formatDateHuman(cell.dataset.heatmapDate)) + '</div>' + '<div class="heatmap-tip__manager">' + esc(cell.dataset.heatmapCity + ' · ' + cell.dataset.heatmapTerminal) + '</div>' + '<div class="heatmap-tip__status">' + esc(cell.dataset.heatmapStatus) + '</div>';
+        tip.dataset.on = '1';
+        var rect = cell.getBoundingClientRect();
+        var left = Math.min(Math.max(8, rect.left), window.innerWidth - tip.offsetWidth - 8);
+        var top = rect.bottom + 8 + tip.offsetHeight <= window.innerHeight ? rect.bottom + 8 : rect.top - tip.offsetHeight - 8;
+        tip.style.left = left + 'px';
+        tip.style.top = Math.max(8, top) + 'px';
+      });
+      cell.addEventListener('mouseleave', function () { tip.dataset.on = '0'; });
+    });
+  }
+}
 function renderMonth() {
   const month = state.currentMonth || moscowDateKey(new Date()).slice(0, 7);
   const [year, monthNum] = month.split('-').map(Number);
@@ -2125,6 +2434,8 @@ function renderMonth() {
   document.getElementById('month-revenue').textContent = ma.revenue.toLocaleString('ru-RU') + ' ₽';
   document.getElementById('month-total-delta').textContent = ma.total + ' отчётов';
   document.getElementById('month-label').textContent = ml;
+  syncMonthModeToggle();
+  if (state.rentMode) { renderRentMonth(month, year, monthNum, daysInMonth, host); renderTicker(); return; }
   if (!totalManagers) { host.innerHTML = '<div class="empty-state">📭 Справочник менеджеров пуст</div>'; return; }
 
   let html = '<div class="plan-controls" aria-label="Источник плана">' +
@@ -2391,6 +2702,11 @@ function init() {
   document.querySelectorAll('#view-toggle button').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
+  document.addEventListener('click', (e) => {
+    const mb = e.target.closest('[data-month-mode]');
+    if (mb) setMonthMode(mb.dataset.monthMode);
+  });
+  syncMonthModeToggle();
   document.querySelectorAll('[data-home-view]').forEach(btn => {
     btn.addEventListener('click', () => {
       switchView(btn.dataset.homeView);
