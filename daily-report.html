@@ -2665,6 +2665,10 @@ function switchView(view) {
   document.getElementById('view-daily').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('view-month').style.display = view === 'month' ? '' : 'none';
   document.getElementById('view-b2b').style.display = view === 'b2b' ? '' : 'none';
+  ['daily-kpi-grid', 'daily-progress-title', 'daily-progress-card'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = view === 'b2b' ? 'none' : '';
+  });
   document.getElementById('date-picker-wrap').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('month-picker-wrap').style.display = view === 'month' ? '' : 'none';
   if (view === 'daily') renderDaily(); else if (view === 'month') renderMonth(); else renderB2B();
