@@ -731,6 +731,38 @@ body.plan-modal-open{overflow:hidden}
 .mainc > .topbar{position:sticky;top:34px;z-index:70;box-shadow:0 8px 22px rgba(0,0,0,.18)}
 .report-home{scroll-margin-top:120px}#view-b2b{scroll-margin-top:170px}
 .report-home__card{min-height:104px;padding:12px 14px;gap:6px}.report-home__title{font-size:16px}.report-home__text{font-size:12px}.report-home{margin:var(--sp-3) 0 var(--sp-4);gap:var(--sp-3)}#daily-kpi-grid{gap:var(--sp-3)}#daily-kpi-grid .card{padding:10px 14px}#daily-kpi-grid .kpi__value{font-size:22px;margin-top:4px}#daily-progress-title{margin-top:var(--sp-2);margin-bottom:var(--sp-2)}#daily-progress-card{padding:12px 16px}
+.profile-head{display:flex;gap:16px;align-items:center;margin-bottom:var(--sp-2)}
+.profile-avatar{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff;flex:0 0 auto}
+.profile-name{font-size:26px;font-weight:700}
+.profile-sub{color:var(--txt-3);font-size:13px;margin-top:2px}
+.profile-stats{display:flex;gap:20px;flex-wrap:wrap;color:var(--txt-3);font-size:13px;margin-top:6px}
+.profile-stats b{color:var(--txt);font-size:15px}
+.profile-tabs{display:flex;gap:6px;margin:var(--sp-4) 0;flex-wrap:wrap}
+.profile-tab{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--txt-2);cursor:pointer;font-family:inherit;font-size:13px}
+.profile-tab.active{background:var(--grad-lime);color:var(--lime-ink);font-weight:600;border-color:transparent}
+.profile-achv{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:900px){.profile-achv{grid-template-columns:repeat(2,1fr)}}
+.profile-achv__item{text-align:center;padding:16px 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.profile-achv__icon{font-size:44px;line-height:1.1}
+.profile-achv__item.locked{opacity:.45;filter:grayscale(1)}
+.profile-achv__name{font-weight:700;margin-top:8px}
+.profile-achv__cond{color:var(--txt-3);font-size:12px;margin-top:2px}
+.profile-achv__prog{color:var(--lime);font-size:12px;font-weight:600;margin-top:4px}
+.profile-achv__item.locked .profile-achv__prog{color:var(--txt-3)}
+.profile-cities{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:var(--sp-4)}
+@media(max-width:900px){.profile-cities{grid-template-columns:repeat(2,1fr)}}
+.profile-city{text-align:center;padding:14px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.profile-city__badge{width:64px;height:64px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:#fff}
+.profile-city__badge.gold{background:linear-gradient(135deg,#e8b93b,#c98a12)}
+.profile-city__badge.blue{background:linear-gradient(135deg,#3b82d6,#1d4fa3)}
+.profile-city__badge.purple{background:linear-gradient(135deg,#a23bd6,#6d1da3)}
+.profile-city__badge.red{background:linear-gradient(135deg,#e0533d,#a32b1d)}
+.profile-city__badge.gray{background:var(--surface-3);color:var(--txt-2)}
+.profile-city__name{font-weight:700;margin-top:8px}
+.profile-city__sub{color:var(--txt-3);font-size:12px}
+.profile-back{margin-bottom:var(--sp-3)}
+[data-manager-profile]{cursor:pointer}
+[data-manager-profile]:hover{text-decoration:underline}
 
 .header__filter{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);padding:0 12px;min-height:36px;font-size:var(--fs-sm);color:var(--txt-2)}
 .header__filter input{background:none;border:0;color:var(--txt);font-family:var(--mono);font-size:var(--fs-sm);outline:none;cursor:pointer;padding:0}
@@ -971,6 +1003,10 @@ body.plan-modal-open{overflow:hidden}
             </div>
           </article>
           <div class="heatmap-tip" id="heatmap-tip" role="status" aria-live="polite"></div>
+        </section>
+
+        <section id="view-profile" style="display:none">
+          <div id="manager-profile-host"></div>
         </section>
 
         <div class="plan-modal" id="plan-modal" hidden aria-hidden="true">
@@ -1377,6 +1413,111 @@ function sortB2BPoints(points, key, dir) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentPaidMap, buildRentCityMap, buildRentRollup, buildB2BRollup, sortB2BPoints, rentNameKey };
+}
+
+'use strict';
+// Профиль менеджера (страница в стиле Яндекс.Отзывов «Достижения»): чистая статистика и ачивки по фактам.
+// Работает и в браузере (глобал), и в Node-тестах (module.exports), как rent-view.js / location-rows.js.
+
+function cityLevel(reports) {
+  if (reports >= 50) return { label: '50', cls: 'gold', level: 5 };
+  if (reports >= 20) return { label: '20', cls: 'blue', level: 4 };
+  if (reports >= 10) return { label: '10', cls: 'purple', level: 3 };
+  if (reports >= 5) return { label: '5', cls: 'red', level: 2 };
+  return { label: String(reports), cls: 'gray', level: Math.max(1, reports) };
+}
+
+function rowSortKey(r) {
+  const time = String(r.datetime || '').split(' ')[1] || '00:00:00';
+  return (r.dateISO || '') + 'T' + time;
+}
+
+function computeManagerStats(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  let revenue = 0;
+  let biggestCheck = 0;
+  let exhibitions = 0;
+  let hasDzhinn = false;
+  const cities = new Map();
+  const terminals = new Set();
+  const dates = new Set();
+  for (const r of list) {
+    const amount = Number(r.amount) || 0;
+    revenue += amount;
+    if (amount > biggestCheck) biggestCheck = amount;
+    if (String(r.channel || '').trim() === 'Выставки') exhibitions++;
+    if (String(r.datetime || '').includes(' 13:37:')) hasDzhinn = true;
+    if (r.city) {
+      const c = cities.get(r.city) || { city: r.city, reports: 0, revenue: 0 };
+      c.reports++;
+      c.revenue += amount;
+      cities.set(r.city, c);
+    }
+    if (r.terminal) terminals.add(r.terminal);
+    if (r.dateISO) dates.add(r.dateISO);
+  }
+  const sortedDates = [...dates].sort();
+  let maxStreak = 0;
+  let curStreak = 0;
+  let prev = null;
+  for (const iso of sortedDates) {
+    const t = Date.parse(iso + 'T00:00:00Z');
+    if (prev != null && t - prev === 86400000) curStreak++;
+    else curStreak = 1;
+    if (curStreak > maxStreak) maxStreak = curStreak;
+    prev = t;
+  }
+  const cityBreakdown = [...cities.values()]
+    .map(c => ({ ...c, ...cityLevel(c.reports) }))
+    .sort((a, b) => b.reports - a.reports || a.city.localeCompare(b.city, 'ru'));
+  const lastReports = [...list].sort((a, b) => rowSortKey(b).localeCompare(rowSortKey(a))).slice(0, 15);
+  return {
+    reports: list.length,
+    revenue,
+    avgCheck: list.length ? Math.round(revenue / list.length) : 0,
+    biggestCheck,
+    citiesCount: cities.size,
+    terminalsCount: terminals.size,
+    exhibitions,
+    hasDzhinn,
+    distinctDays: dates.size,
+    maxStreakDays: maxStreak,
+    firstDateISO: sortedDates.length ? sortedDates[0] : '',
+    lastDateISO: sortedDates.length ? sortedDates[sortedDates.length - 1] : '',
+    cityBreakdown,
+    cityLevelMax: cityBreakdown.reduce((m, c) => Math.max(m, c.level), 0),
+    lastReports,
+  };
+}
+
+function fmtInt(n) {
+  return Math.round(Number(n) || 0).toLocaleString('ru-RU');
+}
+
+function computeAchievements(stats) {
+  const s = stats || {};
+  const defs = [
+    { icon: '🌱', name: 'Первый импульс', cond: 'Первый отчёт в системе', current: Math.min(s.reports || 0, 1), target: 1, fmt: (v) => v + ' / 1' },
+    { icon: '📋', name: 'Десятка', cond: '10 отчётов', current: s.reports || 0, target: 10, fmt: (v) => v + ' / 10' },
+    { icon: '🎖️', name: 'Пятьдесят', cond: '50 отчётов', current: s.reports || 0, target: 50, fmt: (v) => v + ' / 50' },
+    { icon: '💯', name: 'Сотня', cond: '100 отчётов', current: s.reports || 0, target: 100, fmt: (v) => v + ' / 100' },
+    { icon: '⚡', name: 'Разряд', cond: 'Чек от 30 000 ₽', current: s.biggestCheck || 0, target: 30000, fmt: (v) => fmtInt(v) + ' / 30 000 ₽' },
+    { icon: '🏆', name: 'Крупный чек', cond: 'Чек от 100 000 ₽', current: s.biggestCheck || 0, target: 100000, fmt: (v) => fmtInt(v) + ' / 100 000 ₽' },
+    { icon: '💰', name: 'Миллионер', cond: 'Выручка от 1 000 000 ₽', current: s.revenue || 0, target: 1000000, fmt: (v) => fmtInt(v) + ' / 1 000 000 ₽' },
+    { icon: '🎪', name: 'Гастролёр', cond: '10 продаж в канале «Выставки»', current: s.exhibitions || 0, target: 10, fmt: (v) => v + ' / 10' },
+    { icon: '🗺️', name: 'Географ', cond: 'Продажи в 5+ городах', current: s.citiesCount || 0, target: 5, fmt: (v) => v + ' / 5' },
+    { icon: '🔥', name: 'Стрик 7', cond: '7 дней подряд с отчётом', current: s.maxStreakDays || 0, target: 7, fmt: (v) => v + ' / 7' },
+    { icon: '🧞', name: 'Джинн', cond: 'Отчёт ровно в 13:37', current: s.hasDzhinn ? 1 : 0, target: 1, secret: true, fmt: (v) => v + ' / 1' },
+  ];
+  return defs.map(d => ({
+    icon: d.icon, name: d.name, cond: d.cond, secret: !!d.secret,
+    earned: d.current >= d.target,
+    progress: d.fmt(d.current),
+  }));
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { cityLevel, computeManagerStats, computeAchievements };
 }
 
 /* ============================================================
@@ -1896,6 +2037,8 @@ const CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export
 const RENT_SPREADSHEET_ID = '1LFcd2f7As09lEWI0Q2hh71WjFAHGN3W8iLqDw90VrvI';
 const RENT_SHEET_GID = 309469488;
 const RENT_CSV_URL = `https://docs.google.com/spreadsheets/d/${RENT_SPREADSHEET_ID}/export?format=csv&gid=${RENT_SHEET_GID}`;
+const COINLOG_SHEET_GID = 1855039899;
+const COINLOG_CSV_URL = `https://docs.google.com/spreadsheets/d/${RENT_SPREADSHEET_ID}/export?format=csv&gid=${COINLOG_SHEET_GID}`;
 const FETCH_TIMEOUT_MS = 15000;
 const EXPECTED_HEADERS = ['Дата и время', 'Номер терминала', 'Менеджер'];
 
@@ -1961,6 +2104,7 @@ const state = {
   lastNewRecordToastTs: 0,
   rentRows: null,
   rentError: false,
+  coinLog: [],
   NEW_TOAST_MIN_INTERVAL_MS: 30000,
 };
 
@@ -2164,6 +2308,20 @@ async function fetchGoogleSheets(isBackground = false) {
       state.rentRows = parseCSV(await rr.text());
       state.rentError = false;
     } catch (rentErr) { state.rentError = true; }
+
+    // ИмпульсКоины (пилот): необязательный контур, ошибка не ломает факты.
+    try {
+      const cc = new AbortController();
+      const cto = setTimeout(() => cc.abort(), FETCH_TIMEOUT_MS);
+      let cr;
+      try { cr = await fetch(COINLOG_CSV_URL, { cache: 'no-store', signal: cc.signal }); } finally { clearTimeout(cto); }
+      if (!cr.ok) throw new Error('HTTP ' + cr.status);
+      const clogRows = parseCSV(await cr.text());
+      state.coinLog = clogRows.slice(1)
+        .filter(r => String(r[6] || '').trim() === 'awarded' && String(r[3] || '') !== 'sale_accepted')
+        .map(r => ({ ts: r[0] || '', manager: String(r[1] || '').trim(), delta: parseFloat(String(r[2] || '').replace(',', '.')) || 0, code: String(r[3] || ''), date: String(r[5] || '').trim() }))
+        .filter(r => r.manager);
+    } catch (coinErr) { state.coinLog = []; }
 
     let newCount = 0;
     for (const r of rawRows) {
@@ -2544,14 +2702,13 @@ function renderMonth() {
     const s = state.managerStats[m] || {};
     const cities = locationsByManager[m] || [];
     const expanded = expandedManagers.has(m);
-    const chevron = cities.length ? `<span style="color:var(--txt-3);font-size:11px">${expanded ? '▼' : '▶'}</span>` : '';
-    const nameAttrs = cities.length
-      ? ` role="button" tabindex="0" aria-expanded="${expanded}" data-expand-manager="${esc(m)}" aria-label="${esc(m + ': ' + (expanded ? 'свернуть локации' : 'показать локации'))}" style="cursor:pointer"`
-      : '';
-    html += `<div class="heatmap__cell heatmap__cell--name heatmap__cell--manager"${nameAttrs}>
+    const chevron = cities.length ? `<span data-expand-manager="${esc(m)}" role="button" tabindex="0" aria-expanded="${expanded}" aria-label="${esc(m + ': ' + (expanded ? 'свернуть локации' : 'показать локации'))}" title="Показать точки менеджера" style="cursor:pointer;color:var(--txt-3);font-size:11px;padding:4px">${expanded ? '▼' : '▶'}</span>` : '';
+    html += `<div class="heatmap__cell heatmap__cell--name heatmap__cell--manager">
       <span class="heatmap__cell--add" role="button" tabindex="0" data-add-location="${esc(m)}" aria-label="Добавить локацию: ${esc(m)}" title="Добавить локацию">+</span>
-      <span class="avatar" style="background:${esc(colorFor(m))};color:#fff">${esc(initials(m))}</span>
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m)}</span>
+      <span data-manager-profile="${esc(m)}" role="button" tabindex="0" title="Открыть профиль менеджера" style="display:inline-flex;align-items:center;gap:8px;overflow:hidden">
+        <span class="avatar" style="background:${esc(colorFor(m))};color:#fff">${esc(initials(m))}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m)}</span>
+      </span>
       ${chevron}
       <span title="Отчётов за месяц" style="margin-left:auto;color:var(--txt-3);font-size:11px">${Object.entries(s.perDayCount || {}).filter(([k]) => k.startsWith(month + '-')).reduce((sum, [, v]) => sum + v, 0)}</span>
     </div>`;
@@ -2625,6 +2782,15 @@ function renderMonth() {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); openLocationEditor(button.dataset.addLocation); }
     });
   });
+  host.querySelectorAll('[data-manager-profile]').forEach(el => {
+    el.addEventListener('click', (event) => {
+      if (event.target.closest('[data-add-location],[data-expand-manager]')) return;
+      openManagerProfile(el.dataset.managerProfile);
+    });
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openManagerProfile(el.dataset.managerProfile); }
+    });
+  });
   host.querySelectorAll('[data-heatmap-date]').forEach(cell => {
     cell.addEventListener('mouseenter', () => showTip(cell));
     cell.addEventListener('mouseleave', hideTip);
@@ -2639,6 +2805,108 @@ function renderMonth() {
 }
 
 
+function profileMondayOf(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+}
+
+function openManagerProfile(manager) {
+  state.profileManager = manager;
+  renderManagerProfile(manager);
+  switchView('profile');
+  const host = document.getElementById('manager-profile-host');
+  if (host) host.scrollIntoView({ block: 'start' });
+}
+
+function renderManagerProfile(manager) {
+  const host = document.getElementById('manager-profile-host');
+  if (!host) return;
+  const rows = state.rawRows.filter(r => r.manager === manager);
+  const stats = computeManagerStats(rows);
+  const achs = computeAchievements(stats);
+  const planItems = (planEditorState.plan || []).filter(p => p.manager === manager);
+  const plannedCount = planItems.filter(p => p.status === 'planned').length;
+  const completedCount = planItems.filter(p => p.status === 'completed').length;
+  const todayISO = moscowDateKey(new Date());
+  const upcoming = planItems.filter(p => p.date >= todayISO).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
+  const coinEntries = (state.coinLog || []).filter(e => e.manager === manager);
+  const icBalance = coinEntries.reduce((s, e) => s + e.delta, 0);
+  const mondayISO = profileMondayOf(todayISO);
+  const icWeek = coinEntries.filter(e => e.date >= mondayISO).reduce((s, e) => s + e.delta, 0);
+  const h = [];
+  h.push('<button type="button" class="profile-tab profile-back" data-profile-back>← К менеджеру</button>');
+  h.push('<article class="card" style="margin-bottom:var(--sp-4)"><div class="profile-head">');
+  h.push('<div class="profile-avatar" style="background:' + esc(colorFor(manager)) + '">' + esc(initials(manager)) + '</div>');
+  h.push('<div><div class="profile-name">' + esc(manager) + '</div>');
+  h.push('<div class="profile-sub">' + (stats.firstDateISO ? 'В системе с ' + esc(formatDateHuman(stats.firstDateISO)) : 'Пока нет отчётов') + '</div>');
+  h.push('<div class="profile-stats">');
+  h.push('<span>💬 <b>' + stats.reports + '</b> отчётов</span>');
+  h.push('<span>💰 <b>' + formatRub(stats.revenue) + '</b> выручка</span>');
+  h.push('<span>🧾 средний чек <b>' + formatRub(stats.avgCheck) + '</b></span>');
+  h.push('<span>🏙 <b>' + stats.citiesCount + '</b> городов</span>');
+  h.push('<span>📍 <b>' + stats.terminalsCount + '</b> точек</span>');
+  if (coinEntries.length) h.push('<span>🏆 <b>' + icBalance + ' IC</b></span>');
+  h.push('</div></div></div></article>');
+  h.push('<div class="profile-tabs" role="tablist">');
+  h.push('<button type="button" class="profile-tab active" data-profile-tab="achievements">🏅 Достижения</button>');
+  h.push('<button type="button" class="profile-tab" data-profile-tab="sales">🧾 Продажи</button>');
+  h.push('<button type="button" class="profile-tab" data-profile-tab="plan">📋 План</button>');
+  h.push('</div>');
+  h.push('<div data-profile-pane="achievements">');
+  if (coinEntries.length) {
+    h.push('<article class="card" style="margin-bottom:var(--sp-4)"><div class="report-table__title" style="margin-bottom:8px">⚡ ИмпульсКоины</div>');
+    h.push('<div>Баланс: <b>' + icBalance + ' IC</b> (≈ ' + (icBalance * 10).toLocaleString('ru-RU') + ' ₽) · неделя: +' + icWeek + ' IC</div>');
+    const lastIc = [...coinEntries].slice(-5).reverse();
+    for (const e of lastIc) h.push('<div style="color:var(--txt-3);font-size:13px;margin-top:4px">• ' + esc(e.date) + ' — ' + esc(e.code) + ' ' + (e.delta >= 0 ? '+' : '') + e.delta + '</div>');
+    h.push('</article>');
+  }
+  h.push('<h2 class="section__title" style="margin-bottom:var(--sp-3)">🔮 Общие</h2>');
+  h.push('<div class="profile-achv">');
+  for (const a of achs) {
+    h.push('<div class="profile-achv__item' + (a.earned ? '' : ' locked') + '"><div class="profile-achv__icon">' + a.icon + '</div><div class="profile-achv__name">' + esc(a.name) + (a.secret ? ' <span style="color:var(--txt-3);font-weight:400">· скрытая</span>' : '') + '</div><div class="profile-achv__cond">' + esc(a.cond) + '</div><div class="profile-achv__prog">' + esc(a.progress) + '</div></div>');
+  }
+  h.push('</div>');
+  h.push('<h2 class="section__title" style="margin-top:var(--sp-5);margin-bottom:var(--sp-3)">⭐ Знаток города ' + stats.cityLevelMax + ' уровня</h2>');
+  h.push('<div class="profile-cities">');
+  for (const c of stats.cityBreakdown) {
+    h.push('<div class="profile-city"><div class="profile-city__badge ' + c.cls + '">' + esc(c.label) + '</div><div class="profile-city__name">' + esc(c.city) + '</div><div class="profile-city__sub">' + c.reports + ' отчётов · ' + formatRub(c.revenue) + '</div></div>');
+  }
+  h.push('</div></div>');
+  h.push('<div data-profile-pane="sales" style="display:none"><article class="card"><div class="report-table__header"><div class="report-table__title">Последние продажи</div></div>');
+  if (stats.lastReports.length) {
+    h.push('<table><thead><tr><th>Дата</th><th>Точка</th><th>Город</th><th>Канал</th><th style="text-align:right">Сумма</th></tr></thead><tbody>');
+    for (const r of stats.lastReports) {
+      h.push('<tr><td>' + esc(r.datetime || r.dateISO) + '</td><td>' + esc(r.terminal || '—') + '</td><td>' + esc(r.city || '—') + '</td><td>' + esc(r.channel || '—') + '</td><td style="text-align:right">' + formatRub(r.amount || 0) + '</td></tr>');
+    }
+    h.push('</tbody></table>');
+  } else h.push('<div class="empty-state">Пока нет продаж</div>');
+  h.push('</article></div>');
+  h.push('<div data-profile-pane="plan" style="display:none"><article class="card"><div class="report-table__header"><div class="report-table__title">План смен</div></div>');
+  h.push('<div style="margin-bottom:10px">Запланировано: <b>' + plannedCount + '</b> · Выполнено: <b>' + completedCount + '</b></div>');
+  if (upcoming.length) {
+    h.push('<table><thead><tr><th>Дата</th><th>Санаторий / точка</th><th>Статус</th></tr></thead><tbody>');
+    for (const p of upcoming) {
+      h.push('<tr><td>' + esc(formatDateHuman(p.date)) + '</td><td>' + esc(p.sanatorium || '—') + '</td><td>' + (p.status === 'completed' ? 'Выполнено' : 'Запланировано') + '</td></tr>');
+    }
+    h.push('</tbody></table>');
+  } else h.push('<div class="empty-state">Предстоящих смен не запланировано</div>');
+  h.push('</article></div>');
+  host.innerHTML = h.join(String.fromCharCode(10));
+  const backBtn = host.querySelector('[data-profile-back]');
+  if (backBtn) backBtn.addEventListener('click', () => switchView('month'));
+  host.querySelectorAll('[data-profile-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      host.querySelectorAll('[data-profile-tab]').forEach(b => b.classList.toggle('active', b === btn));
+      host.querySelectorAll('[data-profile-pane]').forEach(pane => {
+        pane.style.display = pane.dataset.profilePane === btn.dataset.profileTab ? '' : 'none';
+      });
+    });
+  });
+}
 function switchView(view) {
   state.currentView = view;
   document.querySelectorAll('#view-toggle button').forEach(btn => {
@@ -2649,13 +2917,17 @@ function switchView(view) {
   document.getElementById('view-daily').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('view-month').style.display = view === 'month' ? '' : 'none';
   document.getElementById('view-b2b').style.display = view === 'b2b' ? '' : 'none';
-  ['daily-kpi-grid', 'daily-progress-title', 'daily-progress-card'].forEach(id => {
+  document.getElementById('view-profile').style.display = view === 'profile' ? '' : 'none';
+  const hideDailyBlocks = view === 'profile'
+    ? ['report-home-cards', 'daily-kpi-grid', 'daily-progress-title', 'daily-progress-card']
+    : ['daily-kpi-grid', 'daily-progress-title', 'daily-progress-card'];
+  hideDailyBlocks.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.style.display = view === 'b2b' ? 'none' : '';
+    if (el) el.style.display = view === 'b2b' || view === 'profile' ? 'none' : '';
   });
   document.getElementById('date-picker-wrap').style.display = view === 'daily' ? '' : 'none';
   document.getElementById('month-picker-wrap').style.display = view === 'month' ? '' : 'none';
-  if (view === 'daily') renderDaily(); else if (view === 'month') renderMonth(); else renderB2B();
+  if (view === 'daily') renderDaily(); else if (view === 'month') renderMonth(); else if (view === 'b2b') renderB2B(); // profile рендерит openManagerProfile
 }
 
 function formatRub(v) { return Math.round(v).toLocaleString('ru-RU') + ' ₽'; }
