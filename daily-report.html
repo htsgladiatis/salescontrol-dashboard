@@ -616,6 +616,9 @@ a.nav__item{text-decoration:none}
 .heatmap__cell--removed{background:var(--surface-3);color:var(--txt-3);font-style:italic}
 .heatmap__cell[role="button"]{cursor:pointer;transition:transform .16s var(--ease),border-color .16s var(--ease);min-width:32px;min-height:32px}
 .heatmap__cell--city{background:transparent;color:var(--txt-3);font-size:11px;justify-content:flex-start;padding-left:12px;letter-spacing:.04em;text-transform:uppercase}
+.rent-city{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.rent-city:hover,.rent-city:focus-visible{color:var(--txt);outline:none;border-color:var(--lime)}
+.rent-city-chevron{display:inline-block;width:16px;text-align:center;margin-right:2px;color:var(--lime)}
 .heatmap__cell--place{background:transparent}
 .month-mode-toggle{display:flex;gap:8px;margin-bottom:var(--sp-3)}
 .month-mode-toggle button{min-height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface-2);color:var(--txt-2);cursor:pointer;font-size:var(--fs-sm)}
@@ -1902,6 +1905,13 @@ function toggleManagerLocations(manager) {
   else expandedManagers.add(manager);
   if (state.currentView === 'month') renderMonth();
 }
+// Раскрытые города в rent-виде «По аренде» (аккордеон по клику на город, по умолчанию свёрнуто).
+const expandedRentCities = new Set();
+function toggleRentCity(city) {
+  if (expandedRentCities.has(city)) expandedRentCities.delete(city);
+  else expandedRentCities.add(city);
+  if (state.currentView === 'month') renderMonth();
+}
 function b2bPlanOverride(date, manager) {
   return b2bState.plan.find(x => x.date === date && x.manager === manager) || null;
 }
@@ -2382,8 +2392,9 @@ function renderRentMonth(month, year, monthNum, daysInMonth, host) {
   roll.cities.forEach(function (group) {
     var cRev = 0, cRent = 0, cProfit = 0, cKnown = 0;
     group.terminals.forEach(function (t) { cRev += t.revenue; if (t.rent !== null) { cRent += t.rent; cProfit += t.profit; cKnown += 1; } });
-    html += '<div class="heatmap__cell heatmap__cell--city" style="grid-column:1/-1">' + esc(group.city) + ' — выручка ' + formatRub(cRev) + ' · аренда ' + (cKnown ? formatRub(cRent) : '—') + ' · прибыль ' + (cKnown ? formatRub(cProfit) : '—') + '</div>';
-    group.terminals.forEach(function (t) {
+    var rentExpanded = expandedRentCities.has(group.city);
+    html += '<div class="heatmap__cell heatmap__cell--city rent-city" role="button" tabindex="0" aria-expanded="' + (rentExpanded ? 'true' : 'false') + '" data-rent-city="' + esc(group.city) + '" style="grid-column:1/-1" title="Показать или скрыть точки города"><span class="rent-city-chevron">' + (rentExpanded ? '▼' : '▶') + '</span>' + esc(group.city) + ' — точек: ' + group.terminals.length + ' · выручка ' + formatRub(cRev) + ' · аренда ' + (cKnown ? formatRub(cRent) : '—') + ' · прибыль ' + (cKnown ? formatRub(cProfit) : '—') + '</div>';
+    (rentExpanded ? group.terminals : []).forEach(function (t) {
       html += '<div class="heatmap__cell heatmap__cell--name heatmap__cell--place"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.terminal) + '</span></div>';
       html += '<div class="heatmap__cell heatmap__cell--rentnum">' + t.days + '</div>';
       html += '<div class="heatmap__cell heatmap__cell--rentnum">' + formatRub(t.revenue) + '</div>';
@@ -2406,6 +2417,12 @@ function renderRentMonth(month, year, monthNum, daysInMonth, host) {
   });
   html += '</div>';
   host.innerHTML = html;
+  host.querySelectorAll('[data-rent-city]').forEach(function (cell) {
+    cell.addEventListener('click', function () { toggleRentCity(cell.dataset.rentCity); });
+    cell.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleRentCity(cell.dataset.rentCity); }
+    });
+  });
   var tip = document.getElementById('heatmap-tip');
   if (tip) {
     host.querySelectorAll('[data-heatmap-date]').forEach(function (cell) {
