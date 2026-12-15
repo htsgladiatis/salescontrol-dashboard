@@ -711,6 +711,9 @@ body.plan-modal-open{overflow:hidden}
 .b2b-table td:first-child,.b2b-table td:nth-child(2){font-family:var(--sans);color:var(--txt)}
 .b2b-table td.amt{text-align:right;font-weight:600;color:var(--txt);white-space:nowrap}
 .b2b-table th{white-space:nowrap}
+.b2b-table th[data-b2b-sort]{cursor:pointer;user-select:none}
+.b2b-table th[data-b2b-sort]:hover{color:var(--txt)}
+.b2b-sort-arrow{color:var(--lime);font-size:10px}
 .b2b-occupancy{min-width:110px}.b2b-occupancy__bar{height:7px;background:var(--surface-3);border-radius:8px;overflow:hidden;margin-bottom:4px}.b2b-occupancy__fill{height:100%;background:var(--grad-lime);border-radius:8px}.b2b-occupancy__text{color:var(--lime);font-size:11px}
 .b2b-test-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);font-size:var(--fs-xs);font-weight:600}
 .plan-toolbar{display:flex;align-items:end;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}
@@ -1363,8 +1366,24 @@ function buildB2BRollup(factRows, monthISO, rentMap, paidMap, rentCities) {
   return { points, totals };
 }
 
+
+// Сортировка точек B2B по клику на заголовок: key ∈ days|accrued|paid|remainder|pct, dir -1 desc / 1 asc, nulls всегда в конце.
+function sortB2BPoints(points, key, dir) {
+  const val = (p) => (key === 'days' ? p.days : key === 'accrued' ? p.accrued : key === 'paid' ? p.paid : key === 'remainder' ? p.remainder : p.pct);
+  const byName = (a, b) => String(a.terminal).localeCompare(String(b.terminal), 'ru');
+  return [...(Array.isArray(points) ? points : [])].sort((a, b) => {
+    const av = val(a);
+    const bv = val(b);
+    if (av === null && bv === null) return byName(a, b);
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    const diff = (av - bv) * (dir < 0 ? -1 : 1);
+    return diff !== 0 ? diff : byName(a, b);
+  });
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentPaidMap, buildRentCityMap, buildRentRollup, buildB2BRollup, rentNameKey };
+  module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentPaidMap, buildRentCityMap, buildRentRollup, buildB2BRollup, sortB2BPoints, rentNameKey };
 }
 
 /* ============================================================
@@ -1964,6 +1983,8 @@ function toggleManagerLocations(manager) {
 }
 // Раскрытые города в rent-виде «По аренде» (аккордеон по клику на город, по умолчанию свёрнуто).
 const expandedRentCities = new Set();
+// Сортировка B2B-таблицы по клику на заголовок (по умолчанию — начислено убыванию).
+const b2bSort = { key: 'accrued', dir: -1 };
 function toggleRentCity(city) {
   if (expandedRentCities.has(city)) expandedRentCities.delete(city);
   else expandedRentCities.add(city);
@@ -2349,9 +2370,19 @@ function renderB2B() {
   if (homeProgress) homeProgress.style.width = T.pct + '%';
   if (source) source.textContent = 'лист «Аренда» REG · период ' + period.startISO.split('-').reverse().join('.') + ' – ' + period.endISO.split('-').reverse().join('.');
   if (!roll.points.length) { host.innerHTML = '<div class="empty-state">Нет данных по аренде за выбранный месяц</div>'; const sanHost2 = document.getElementById('b2b-sanatorium-host'); if (sanHost2) sanHost2.innerHTML = ''; return; }
-  host.innerHTML = '<table class="b2b-table"><thead><tr><th>Точка</th><th>Смен</th><th>Начислено</th><th>Оплачено</th><th>Остаток</th><th>Оплата</th></tr></thead><tbody>' + roll.points.map(p => {
+  const sortedPoints = sortB2BPoints(roll.points, b2bSort.key, b2bSort.dir);
+  const sortArrow = (k) => (b2bSort.key === k ? ' <span class="b2b-sort-arrow">' + (b2bSort.dir < 0 ? '▼' : '▲') + '</span>' : '');
+  const sortableTh = (label, key) => '<th data-b2b-sort="' + key + '" title="Сортировать">' + label + sortArrow(key) + '</th>';
+  host.innerHTML = '<table class="b2b-table"><thead><tr><th>Точка</th>' + sortableTh('Смен', 'days') + sortableTh('Начислено', 'accrued') + sortableTh('Оплачено', 'paid') + sortableTh('Остаток', 'remainder') + sortableTh('Оплата', 'pct') + '</tr></thead><tbody>' + sortedPoints.map(p => {
     return '<tr><td>' + esc(p.terminal) + '<div style="font-size:11px;color:var(--txt-3)">' + esc(p.city) + '</div></td><td class="amt">' + p.days + '</td><td class="amt">' + (p.accrued === null ? '—' : formatRub(p.accrued)) + '</td><td class="amt">' + formatRub(p.paid) + '</td><td class="amt">' + (p.remainder === null ? '—' : formatRub(p.remainder)) + '</td><td><div class="b2b-occupancy"><div class="b2b-occupancy__bar"><div class="b2b-occupancy__fill" style="width:' + p.pct + '%"></div></div><div class="b2b-occupancy__text">' + p.pct + '%</div></div></td></tr>';
   }).join('') + '</tbody></table>';
+  host.querySelectorAll('[data-b2b-sort]').forEach(function (th) {
+    th.addEventListener('click', function () {
+      const key = th.dataset.b2bSort;
+      if (b2bSort.key === key) b2bSort.dir *= -1; else { b2bSort.key = key; b2bSort.dir = -1; }
+      renderB2B();
+    });
+  });
   const grouped = {};
   roll.points.forEach(p => { const key = p.city || 'Без города'; const item = grouped[key] || (grouped[key] = { accrued: 0, paid: 0, shifts: 0 }); if (p.accrued !== null) item.accrued += p.accrued; item.paid += p.paid; item.shifts += p.days; });
   const sanHost = document.getElementById('b2b-sanatorium-host');
