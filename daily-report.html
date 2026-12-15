@@ -874,8 +874,8 @@ body.plan-modal-open{overflow:hidden}
           <button class="report-home__card" type="button" data-home-view="b2b">
             <span class="report-home__num">2 · B2B</span>
             <span class="report-home__title">B2B санатории</span>
-            <span class="report-home__text">Смены, арендованные места, оплаченные места и заполненность.</span>
-            <span class="report-home__progress" aria-label="Заполненность B2B">
+            <span class="report-home__text">Смены, начисления и оплаты аренды по точкам.</span>
+            <span class="report-home__progress" aria-label="Оплата аренды B2B">
               <span class="report-home__progressbar"><span class="report-home__progressfill" id="home-b2b-progress-fill"></span></span>
               <span class="report-home__progressvalue" id="home-b2b-progress">—</span>
             </span>
@@ -1017,19 +1017,18 @@ body.plan-modal-open{overflow:hidden}
 
         <section id="view-b2b" style="display:none">
           <div class="report-table__header" style="margin-bottom:var(--sp-4)">
-            <div><div class="report-table__title">B2B · выработка смен санатория</div><div class="report-table__hint">Заполненность оплаченных арендованных мест</div></div>
-            <span class="b2b-test-badge">● ТЕСТОВЫЕ ДАННЫЕ · не production</span>
+            <div><div class="report-table__title">B2B · аренда точек и смены</div><div class="report-table__hint">Начислено и оплата аренды по периодам листа «Аренда»</div></div>
           </div>
           <div class="filterbar" style="margin-bottom:var(--sp-4)"><span class="filterbar__lb">Месяц B2B</span><label class="header__filter">🗓 <input type="month" id="b2b-month" /></label></div>
           <div class="b2b-grid">
-            <article class="card b2b-kpi" style="--acc:var(--lime)"><span class="kpi__label">Арендовано мест</span><div class="kpi__value num" id="b2b-rented">—</div><div class="b2b-kpi__meta">по выбранному месяцу</div></article>
-            <article class="card b2b-kpi" style="--acc:var(--pos)"><span class="kpi__label">Оплачено мест</span><div class="kpi__value num" id="b2b-paid">—</div><div class="b2b-kpi__meta">подтверждённые места</div></article>
-            <article class="card b2b-kpi" style="--acc:var(--warn)"><span class="kpi__label">Свободно мест</span><div class="kpi__value num" id="b2b-free">—</div><div class="b2b-kpi__meta">арендовано − оплачено</div></article>
-            <article class="card b2b-kpi" style="--acc:var(--c4)"><span class="kpi__label">Заполненность</span><div class="kpi__value num" id="b2b-occupancy">—</div><div class="b2b-kpi__meta" id="b2b-shift-count">— смен</div></article>
+            <article class="card b2b-kpi" style="--acc:var(--lime)"><span class="kpi__label">Начислено</span><div class="kpi__value num" id="b2b-rented">—</div><div class="b2b-kpi__meta">по выбранному месяцу</div></article>
+            <article class="card b2b-kpi" style="--acc:var(--pos)"><span class="kpi__label">Оплачено</span><div class="kpi__value num" id="b2b-paid">—</div><div class="b2b-kpi__meta">по листу «Аренда»</div></article>
+            <article class="card b2b-kpi" style="--acc:var(--warn)"><span class="kpi__label">Осталось оплатить</span><div class="kpi__value num" id="b2b-free">—</div><div class="b2b-kpi__meta">начислено − оплачено</div></article>
+            <article class="card b2b-kpi" style="--acc:var(--c4)"><span class="kpi__label">Оплата</span><div class="kpi__value num" id="b2b-occupancy">—</div><div class="b2b-kpi__meta" id="b2b-shift-count">— смен</div></article>
           </div>
           <div class="b2b-layout">
-            <article class="card"><div class="report-table__header"><div class="report-table__title">Смены санатория</div><span class="report-table__hint" id="b2b-source">локальный JSON</span></div><div class="b2b-table-wrap" id="b2b-table-host"></div></article>
-            <article class="card"><div class="report-table__header"><div class="report-table__title">По санаториям</div></div><div id="b2b-sanatorium-host"></div></article>
+            <article class="card"><div class="report-table__header"><div class="report-table__title">Аренда по точкам</div><span class="report-table__hint" id="b2b-source">лист «Аренда» REG + факты продаж</span></div><div class="b2b-table-wrap" id="b2b-table-host"></div></article>
+            <article class="card"><div class="report-table__header"><div class="report-table__title">По городам</div></div><div id="b2b-sanatorium-host"></div></article>
           </div>
         </section>
 
@@ -1211,7 +1210,7 @@ function selectRentPeriod(periods, monthISO) {
   return best;
 }
 
-function buildRentMap(rows, period) {
+function buildRentColumnMap(rows, period, col) {
   const map = new Map();
   if (!period) return map;
   const list = Array.isArray(rows) ? rows : [];
@@ -1219,12 +1218,25 @@ function buildRentMap(rows, period) {
     const row = list[i] || [];
     const name = String(row[0] || '').trim();
     if (!name || RENT_AGGREGATES.has(name.toLowerCase())) continue;
-    const value = rentNum(row[period.accruedCol]);
+    const value = rentNum(row[col]);
     if (!map.has(name)) { map.set(name, value); continue; }
     const prev = map.get(name);
     if (prev === null && value !== null) map.set(name, value);
   }
   return map;
+}
+
+function buildRentMap(rows, period) {
+  return buildRentColumnMap(rows, period, period ? period.accruedCol : 0);
+}
+
+// «Оплачено» — колонка сразу после «Начислено» (accruedCol + 1) в периодах листа «Аренда».
+function buildRentPaidMap(rows, period) {
+  return buildRentColumnMap(rows, period, period ? period.accruedCol + 1 : 0);
+}
+
+function rentNameKey(s) {
+  return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 
@@ -1273,9 +1285,8 @@ function buildRentRollup(factRows, monthISO, rentMap, rentCities) {
       }
       // Матчинг по нормализованному имени (се регистр/пробелы), аренду получают
       // ВСЕ одноимённые точки разных городов (ограничение spec: ключ — имя).
-      const keyOf = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
       let found = false;
-      for (const e of byKey.values()) if (keyOf(e.terminal) === keyOf(name)) { e.rent = value; found = true; }
+      for (const e of byKey.values()) if (rentNameKey(e.terminal) === rentNameKey(name)) { e.rent = value; found = true; }
       if (!found && value > 0) entry((rentCities && rentCities.get(name)) || 'Без города', name).rent = value;
     }
   }
@@ -1311,8 +1322,47 @@ function buildRentRollup(factRows, monthISO, rentMap, rentCities) {
   return { cities, totals };
 }
 
+
+// B2B-блок: точки аренды со сменами (факты) и деньгами начислено/оплачено (лист «Аренда»).
+function buildB2BRollup(factRows, monthISO, rentMap, paidMap, rentCities) {
+  const roll = buildRentRollup(factRows, monthISO, rentMap, rentCities);
+  const paidByKey = new Map();
+  if (paidMap) for (const [name, value] of paidMap.entries()) paidByKey.set(rentNameKey(name), value);
+  const points = [];
+  for (const group of roll.cities) {
+    for (const t of group.terminals) {
+      const key = rentNameKey(t.terminal);
+      const paidRaw = paidByKey.has(key) ? paidByKey.get(key) : null;
+      const accrued = t.rent;
+      if (accrued === null && paidRaw === null) continue;
+      const paid = paidRaw === null ? 0 : paidRaw;
+      if (!((accrued !== null && accrued > 0) || paid > 0 || t.days > 0)) continue;
+      points.push({
+        terminal: t.terminal, city: group.city,
+        days: t.days, revenue: t.revenue,
+        accrued, paid,
+        remainder: accrued === null ? null : Math.max(0, accrued - paid),
+        pct: accrued > 0 ? Math.min(100, Math.round(paid / accrued * 100)) : 0,
+      });
+    }
+  }
+  points.sort((a, b) => {
+    const av = a.accrued === null ? -Infinity : a.accrued;
+    const bv = b.accrued === null ? -Infinity : b.accrued;
+    return bv - av || b.revenue - a.revenue;
+  });
+  const totals = { accrued: 0, paid: 0, remainder: 0, pct: 0, days: 0, points: points.length };
+  for (const p of points) {
+    if (p.accrued !== null) { totals.accrued += p.accrued; totals.paid += p.paid; }
+    if (p.remainder !== null) totals.remainder += p.remainder;
+    totals.days += p.days;
+  }
+  totals.pct = totals.accrued > 0 ? Math.min(100, Math.round(totals.paid / totals.accrued * 100)) : 0;
+  return { points, totals };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentCityMap, buildRentRollup };
+  module.exports = { parseRentPeriods, selectRentPeriod, buildRentMap, buildRentPaidMap, buildRentCityMap, buildRentRollup, buildB2BRollup, rentNameKey };
 }
 
 /* ============================================================
@@ -1902,7 +1952,7 @@ const state = {
 };
 
 // План хранится на VPS. Google Sheets ниже остаётся только источником фактов.
-const b2bState = { data: null, loaded: false, error: null, month: '2026-09', plan: [], planSyncTimer: null, planApiAvailable: false, planUpdatedAt: null };
+const b2bState = { data: null, loaded: false, error: null, month: new Date().toISOString().slice(0, 7), plan: [], planSyncTimer: null, planApiAvailable: false, planUpdatedAt: null };
 // Раскрытые менеджеры в month heatmap (аккордеон локаций, только текущая вкладка).
 const expandedManagers = new Set();
 function toggleManagerLocations(manager) {
@@ -1929,31 +1979,11 @@ function planningRowsForMonth(month) {
   }
   return rows;
 }
-try {
-  const xhr = new XMLHttpRequest();
-  xhr.open('GET', 'data/b2b-test.json', false);
-  xhr.send(null);
-  if (xhr.status === 200) {
-    b2bState.data = JSON.parse(xhr.responseText);
-    b2bState.month = b2bState.data.month || b2bState.month;
-    b2bState.loaded = true;
-  }
-} catch (e) { /* fallback: loadB2B() will retry async */ }
+// B2B-блок работает на реальных данных: факты (state.rawRows) + аренда REG (state.rentRows). Фикстура не используется.
 
-async function loadB2B() {
-  try {
-    const response = await fetch('data/b2b-test.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    b2bState.data = await response.json();
-    b2bState.month = b2bState.data.month || b2bState.month;
-    b2bState.loaded = true;
-    b2bState.error = null;
-    renderB2B();
-  } catch (e) {
-    b2bState.error = e.message || 'Не удалось загрузить локальные B2B-данные';
-    const source = document.getElementById('b2b-source');
-    if (source) source.textContent = b2bState.error;
-  }
+function loadB2B() {
+  // Данные уже загружены fetchGoogleSheets (факты + аренда); просто перерендерить блок.
+  renderB2B();
 }
 
 
@@ -2285,27 +2315,45 @@ function renderB2B() {
   const host = document.getElementById('b2b-table-host');
   if (!host) return;
   const month = b2bState.month;
-  const rows = b2bMonthRows(month).filter(x => !x.planned);
-  const rented = rows.reduce((s, x) => s + Number(x.rentedPlaces || 0), 0);
-  const paid = rows.reduce((s, x) => s + Number(x.paidPlaces || 0), 0);
-  const free = Math.max(0, rented - paid);
-  const occupancy = rented ? Math.round(paid / rented * 100) : 0;
   const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
-  setText('b2b-rented', String(rented)); setText('b2b-paid', String(paid)); setText('b2b-free', String(free));
-  setText('b2b-occupancy', occupancy + '%'); setText('b2b-shift-count', rows.length + ' смен');
-  setText('home-b2b-progress', occupancy + '%');
+  const source = document.getElementById('b2b-source');
+  const dashKpi = () => {
+    setText('b2b-rented', '—'); setText('b2b-paid', '—'); setText('b2b-free', '—');
+    setText('b2b-occupancy', '—'); setText('b2b-shift-count', '— смен'); setText('home-b2b-progress', '—');
+    const hp = document.getElementById('home-b2b-progress-fill'); if (hp) hp.style.width = '0%';
+  };
+  if (!state.loaded) { host.innerHTML = '<div class="empty-state">Загрузка данных…</div>'; return; }
+  if (state.rentError || !state.rentRows) {
+    dashKpi();
+    if (source) source.textContent = 'аренда не загружена';
+    host.innerHTML = '<div class="empty-state">Не удалось загрузить аренду (лист «Аренда» REG) — обновите страницу</div>';
+    const sanHost0 = document.getElementById('b2b-sanatorium-host'); if (sanHost0) sanHost0.innerHTML = '';
+    return;
+  }
+  const period = selectRentPeriod(parseRentPeriods(state.rentRows), month);
+  if (!period) {
+    dashKpi();
+    if (source) source.textContent = 'лист «Аренда» REG';
+    host.innerHTML = '<div class="empty-state">На выбранный месяц период аренды не найден в листе «Аренда»</div>';
+    const sanHost1 = document.getElementById('b2b-sanatorium-host'); if (sanHost1) sanHost1.innerHTML = '';
+    return;
+  }
+  const roll = buildB2BRollup(state.rawRows, month, buildRentMap(state.rentRows, period), buildRentPaidMap(state.rentRows, period), buildRentCityMap(state.rentRows));
+  const T = roll.totals;
+  setText('b2b-rented', formatRub(T.accrued)); setText('b2b-paid', formatRub(T.paid)); setText('b2b-free', formatRub(T.remainder));
+  setText('b2b-occupancy', T.pct + '%'); setText('b2b-shift-count', T.days + ' смен');
+  setText('home-b2b-progress', T.pct + '%');
   const homeProgress = document.getElementById('home-b2b-progress-fill');
-  if (homeProgress) homeProgress.style.width = occupancy + '%';
-  if (!b2bState.loaded) { host.innerHTML = '<div class="empty-state">Загрузка локальных B2B-данных…</div>'; return; }
-  if (!rows.length) { host.innerHTML = '<div class="empty-state">Нет тестовых смен за выбранный месяц</div>'; return; }
-  host.innerHTML = '<table class="b2b-table"><thead><tr><th>Дата</th><th>Менеджер</th><th>Санаторий</th><th>Арендовано</th><th>Оплачено</th><th>Свободно</th><th>Заполненность</th></tr></thead><tbody>' + rows.sort((a, b) => a.date.localeCompare(b.date)).map(x => {
-    const pct = x.rentedPlaces ? Math.round(x.paidPlaces / x.rentedPlaces * 100) : 0;
-    return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.manager) + '</td><td>' + esc(x.sanatorium) + '</td><td class="amt">' + x.rentedPlaces + '</td><td class="amt">' + x.paidPlaces + '</td><td class="amt">' + Math.max(0, x.rentedPlaces - x.paidPlaces) + '</td><td><div class="b2b-occupancy"><div class="b2b-occupancy__bar"><div class="b2b-occupancy__fill" style="width:' + pct + '%"></div></div><div class="b2b-occupancy__text">' + pct + '%</div></div></td></tr>';
+  if (homeProgress) homeProgress.style.width = T.pct + '%';
+  if (source) source.textContent = 'лист «Аренда» REG · период ' + period.startISO.split('-').reverse().join('.') + ' – ' + period.endISO.split('-').reverse().join('.');
+  if (!roll.points.length) { host.innerHTML = '<div class="empty-state">Нет данных по аренде за выбранный месяц</div>'; const sanHost2 = document.getElementById('b2b-sanatorium-host'); if (sanHost2) sanHost2.innerHTML = ''; return; }
+  host.innerHTML = '<table class="b2b-table"><thead><tr><th>Точка</th><th>Смен</th><th>Начислено</th><th>Оплачено</th><th>Остаток</th><th>Оплата</th></tr></thead><tbody>' + roll.points.map(p => {
+    return '<tr><td>' + esc(p.terminal) + '<div style="font-size:11px;color:var(--txt-3)">' + esc(p.city) + '</div></td><td class="amt">' + p.days + '</td><td class="amt">' + (p.accrued === null ? '—' : formatRub(p.accrued)) + '</td><td class="amt">' + formatRub(p.paid) + '</td><td class="amt">' + (p.remainder === null ? '—' : formatRub(p.remainder)) + '</td><td><div class="b2b-occupancy"><div class="b2b-occupancy__bar"><div class="b2b-occupancy__fill" style="width:' + p.pct + '%"></div></div><div class="b2b-occupancy__text">' + p.pct + '%</div></div></td></tr>';
   }).join('') + '</tbody></table>';
   const grouped = {};
-  rows.forEach(x => { const key = x.sanatorium || 'Без санатория'; const item = grouped[key] || (grouped[key] = { rented: 0, paid: 0, shifts: 0 }); item.rented += Number(x.rentedPlaces || 0); item.paid += Number(x.paidPlaces || 0); item.shifts++; });
+  roll.points.forEach(p => { const key = p.city || 'Без города'; const item = grouped[key] || (grouped[key] = { accrued: 0, paid: 0, shifts: 0 }); if (p.accrued !== null) item.accrued += p.accrued; item.paid += p.paid; item.shifts += p.days; });
   const sanHost = document.getElementById('b2b-sanatorium-host');
-  if (sanHost) sanHost.innerHTML = Object.keys(grouped).sort().map(key => { const x = grouped[key]; const pct = x.rented ? Math.round(x.paid / x.rented * 100) : 0; return '<div class="rank"><div class="rank__n">•</div><div class="rank__body"><div class="rank__name">' + esc(key) + ' <span>· ' + x.shifts + ' смены</span></div><div class="rank__track"><div class="rank__fill" style="width:' + pct + '%"></div></div></div><span class="rank__val">' + pct + '%</span></div>'; }).join('');
+  if (sanHost) sanHost.innerHTML = Object.keys(grouped).sort((a, b) => a.localeCompare(b, 'ru')).map(key => { const x = grouped[key]; const pct = x.accrued ? Math.min(100, Math.round(x.paid / x.accrued * 100)) : 0; return '<div class="rank"><div class="rank__n">•</div><div class="rank__body"><div class="rank__name">' + esc(key) + ' <span>· ' + x.shifts + ' смены</span></div><div class="rank__track"><div class="rank__fill" style="width:' + pct + '%"></div></div></div><span class="rank__val">' + pct + '%</span></div>'; }).join('');
 }
 
 function nextPlanStatus(status) {
@@ -2649,6 +2697,7 @@ async function refreshData(isBackground = false) {
     document.getElementById('pending-tbody').innerHTML = '<tr><td colspan="3" class="skeleton" style="height:60px">&nbsp;</td></tr>';
   }
   await fetchGoogleSheets(isBackground);
+  renderB2B(); // KPI дома/B2B обновляются и в daily-виде (прогресс карточки 2)
   if (state.currentView === 'month') renderMonth(); else if (state.currentView === 'b2b') renderB2B(); else renderDaily();
   if (!state.loadError && !isBackground) {
     showToast('🔄 Данные обновлены (' + monthAggregates(state.currentMonth).total + ' отчётов в периоде)');
@@ -2700,6 +2749,9 @@ function init() {
   const today = new Date();
   state.currentDate = today.toISOString().slice(0, 10);
   state.currentMonth = today.toISOString().slice(0, 7);
+  b2bState.month = state.currentMonth;
+  const b2bPickerInit = document.getElementById('b2b-month');
+  if (b2bPickerInit) b2bPickerInit.value = b2bState.month;
   state.currentView = 'daily';
   document.getElementById('report-date').value = state.currentDate;
   document.getElementById('report-month').value = state.currentMonth;
