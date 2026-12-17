@@ -761,6 +761,15 @@ body.plan-modal-open{overflow:hidden}
 .profile-city__name{font-weight:700;margin-top:8px}
 .profile-city__sub{color:var(--txt-3);font-size:12px}
 .profile-back{margin-bottom:var(--sp-3)}
+.profile-sales__scroll{max-height:min(70vh,620px);overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:var(--r);margin-top:var(--sp-3)}
+.profile-sales__table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.profile-sales__table th{text-align:left;font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--txt-3);padding:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}
+.profile-sales__table td{padding:9px 8px;border-bottom:1px solid var(--line);color:var(--txt-2);font-family:var(--mono);font-size:var(--fs-xs);white-space:nowrap}
+.profile-sales__table tbody tr:hover{background:var(--surface-2)}
+.profile-sales__table tfoot td{position:sticky;bottom:0;background:var(--surface);font-weight:700;color:var(--txt);border-top:1px solid var(--line);border-bottom:none}
+.profile-sales__check{margin-top:var(--sp-3);font-size:13px;color:var(--txt-3)}
+.profile-sales__check b{color:var(--txt)}
+.profile-sales__check.ok b{color:var(--lime)}
 [data-manager-profile]{cursor:pointer}
 [data-manager-profile]:hover{text-decoration:underline}
 
@@ -1470,7 +1479,8 @@ function computeManagerStats(rows) {
   const cityBreakdown = [...cities.values()]
     .map(c => ({ ...c, ...cityLevel(c.reports) }))
     .sort((a, b) => b.reports - a.reports || a.city.localeCompare(b.city, 'ru'));
-  const lastReports = [...list].sort((a, b) => rowSortKey(b).localeCompare(rowSortKey(a))).slice(0, 15);
+  // Все отчёты (не только последние 15): владелец должен видеть весь список и сверять сумму с выручкой.
+  const allReports = [...list].sort((a, b) => rowSortKey(b).localeCompare(rowSortKey(a)));
   return {
     reports: list.length,
     revenue,
@@ -1486,7 +1496,8 @@ function computeManagerStats(rows) {
     lastDateISO: sortedDates.length ? sortedDates[sortedDates.length - 1] : '',
     cityBreakdown,
     cityLevelMax: cityBreakdown.reduce((m, c) => Math.max(m, c.level), 0),
-    lastReports,
+    allReports,
+    lastReports: allReports, // совместимость со старым именем
   };
 }
 
@@ -2877,13 +2888,17 @@ function renderManagerProfile(manager) {
     h.push('<div class="profile-city"><div class="profile-city__badge ' + c.cls + '">' + esc(c.label) + '</div><div class="profile-city__name">' + esc(c.city) + '</div><div class="profile-city__sub">' + c.reports + ' отчётов · ' + formatRub(c.revenue) + '</div></div>');
   }
   h.push('</div></div>');
-  h.push('<div data-profile-pane="sales" style="display:none"><article class="card"><div class="report-table__header"><div class="report-table__title">Последние продажи</div></div>');
-  if (stats.lastReports.length) {
-    h.push('<table><thead><tr><th>Дата</th><th>Точка</th><th>Город</th><th>Канал</th><th style="text-align:right">Сумма</th></tr></thead><tbody>');
-    for (const r of stats.lastReports) {
+  h.push('<div data-profile-pane="sales" style="display:none"><article class="card"><div class="report-table__header"><div class="report-table__title">Все продажи <span class="report-table__hint">' + stats.reports + ' шт.</span></div><span class="report-table__hint">список прокручивается · сверху последние</span></div>');
+  if (stats.allReports.length) {
+    const salesRows = stats.allReports;
+    const shownTotal = salesRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    h.push('<div class="profile-sales__scroll"><table class="profile-sales__table"><thead><tr><th>Дата</th><th>Точка</th><th>Город</th><th>Канал</th><th style="text-align:right">Сумма</th></tr></thead><tbody>');
+    for (const r of salesRows) {
       h.push('<tr><td>' + esc(r.datetime || r.dateISO) + '</td><td>' + esc(r.terminal || '—') + '</td><td>' + esc(r.city || '—') + '</td><td>' + esc(r.channel || '—') + '</td><td style="text-align:right">' + formatRub(r.amount || 0) + '</td></tr>');
     }
-    h.push('</tbody></table>');
+    h.push('</tbody><tfoot><tr><td colspan="4">Итого: ' + salesRows.length + ' отч.</td><td style="text-align:right">' + formatRub(shownTotal) + '</td></tr></tfoot></table></div>');
+    const totalsMatch = Math.round(shownTotal) === Math.round(stats.revenue || 0);
+    h.push('<div class="profile-sales__check' + (totalsMatch ? ' ok' : '') + '">Сумма всех строк: <b>' + formatRub(shownTotal) + '</b> · выручка в шапке: <b>' + formatRub(stats.revenue || 0) + '</b> ' + (totalsMatch ? '— совпадает ✅' : '— ⚠️ не совпадает') + '</div>');
   } else h.push('<div class="empty-state">Пока нет продаж</div>');
   h.push('</article></div>');
   h.push('<div data-profile-pane="plan" style="display:none"><article class="card"><div class="report-table__header"><div class="report-table__title">План смен</div></div>');
